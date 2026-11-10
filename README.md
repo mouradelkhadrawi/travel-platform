@@ -1,0 +1,91 @@
+# Travel Planning & Booking Platform
+
+Software Project I — Winter 2026, German International University.
+NestJS + MongoDB Atlas backend (Milestone 1), Next.js frontend (Milestone 2).
+
+| Milestone | Scope | Deadline |
+|---|---|---|
+| 1 | Backend & REST API, evaluated through Swagger | **20 Nov 2026** |
+| 2 | Next.js frontend + integration | **11 Dec 2026** |
+
+## Repository layout
+
+```
+backend/            NestJS API (MVC: schemas = Model, controllers = Controller)
+  data/             official reference CSVs (Countries, Cities, Airports, Attractions)
+  src/
+    common/         enums, guards, decorators, pipes, error filter, helpers
+    database/       registers every Mongoose model (global)
+    auth/ users/ admin/ audit/ notifications/ reference/
+    airlines/ flights/ flight-bookings/
+    hotels/ hotel-bookings/ payments/ itineraries/ blog/
+    seed/           reference-data seeding script
+frontend/           Next.js app (Milestone 2)
+docs/               TEAM_PLAN.md + requirements/ (official workbook, mock data)
+AI_PROMPTS.txt      mandatory AI usage log
+```
+
+## Setup (every team member)
+
+Requirements: Node.js 20 or newer, Git, access to the team's MongoDB Atlas cluster.
+
+```bash
+git clone <repo-url>
+cd <repo>/backend
+npm install
+cp ../.env.example .env        # then fill in MONGODB_URI, JWT_SECRET, ADMIN_* (ask the team leader)
+```
+
+`backend/data/` already contains the **mock** CSVs from `Mock_Data.xlsx`; replace them with the official files when released (same columns). Then seed (re-running is safe):
+
+```bash
+npm run seed
+npm run start:dev
+```
+
+* API: http://localhost:3000/api
+* **Swagger UI: http://localhost:3000/api/docs**
+
+### Using Swagger
+1. `POST /api/auth/login` with the admin from `.env`, or register a user first (`acceptTerms: true`).
+2. The server sets httpOnly **access** (15 min) and **refresh** cookies; the browser sends them automatically.
+   On `401 Access token expired` call `POST /api/auth/refresh`. 30 minutes without requests ends the session.
+3. Moderator: as admin `POST /api/airlines` → `POST /api/admin/moderators` with that `providerId` and a temporary
+   password → log in as the moderator → `PATCH /api/auth/change-password` (required first).
+
+### Tests
+`node test/smoke.mjs` runs 69 end-to-end checks against the running API. **Only use a local test database**
+(it creates accounts and edits data). Needs `ADMIN_EMAIL=admin@travel.local` / `ADMIN_PASSWORD=Admin2345`.
+
+## Architecture decisions (be ready to explain these in the evaluation)
+
+| Topic | Decision | Why |
+|---|---|---|
+| Auth | Short access JWT + refresh token, both **httpOnly cookies** (ACC-19) | JS can't steal them via XSS |
+| Sessions | One `Session` doc per login: hashed refresh token, `lastActivityAt`, `revokedAt` | Logout revokes server-side, 30-min idle timeout (ACC-06), suspension takes effect **immediately** |
+| Temporary passwords | `mustChangePassword` checked by the global guard | ACC-07a/13: nothing else works until it's changed |
+| Authorization | Global `JwtAuthGuard` + `RolesGuard`; routes opt **out** with `@Public()` | Forgetting a decorator locks a route instead of exposing it |
+| Ownership | `assertOwner()` / `assertOwnsProvider()` in services | Backend enforces it, never just the frontend |
+| Flight seats | Cabins **embedded** in Flight; hold = one atomic `findOneAndUpdate` with `availableSeats >= n` + `$inc` | Single-document atomicity: tested with 20 parallel requests for 5 seats → exactly 5 succeed |
+| Booking lifecycle | Only GEN-11 transitions; every change is `findOneAndUpdate({_id, status: expected})` | Expiry job and payment webhook can never both win |
+| Hold expiry | `@Cron` every minute: `PENDING_PAYMENT` past 10 min → `EXPIRED`, seats returned | FLT-22 |
+| Duplicate flights | Unique index `{airline, flightNumber, departureLocalDate}` | FLT-03 enforced by the DB |
+| Reference data | Seeded with the CSV keys (`iata_code`, `city_id`, `code`) as our keys | Evaluators use the same identifiers (spec 5.1) |
+| Currency | One platform currency for bookings (PAY-04); FX conversion only for itinerary budgets | ITN-18 |
+| Uploads | File **bytes** checked (JPG/PNG signature), 5 MB, served from `/uploads` | GEN-08; the file extension and Content-Type are client-controlled |
+| Hotel rooms | One `RoomNight` doc per (room, night) with a **unique index**, inserted inside a transaction | Overlapping bookings become impossible at DB level; multi-room = all-or-nothing |
+| Time zones | DB stores **UTC only**; convert with each airport's IANA zone at input/output (luxon) | Spec 6.7 |
+| Itineraries | Days/activities/budgets **embedded**; day dates **computed** from `startDate + order` | Reordering can never leave dates inconsistent |
+| Prices in bookings | **Snapshots** (fare, policy) stored on the booking | Later price/policy edits don't change existing bookings |
+| Likes | Unique index on `{postId, userId}` | "Like at most once" is guaranteed by the DB |
+| Errors | One global filter → `{statusCode, error, message, details, path, timestamp}` | Consistent error responses |
+| Validation | Global `ValidationPipe` with `whitelist` + `forbidNonWhitelisted` | e.g. a user can't send `role: "ADMIN"` on register |
+
+## Implementation status
+
+Endpoints marked **[TODO]** in Swagger answer **501** — that is the remaining work. See `docs/TEAM_PLAN.md`.
+Search the code for `todo(` and `TODO(` to find each one; every stub has hints.
+
+## Git workflow
+
+`main` (releases) ← `develop` (integration) ← `feature/<REQ-ID>-<desc>` branches. Pull requests into `develop`, reviewed by the team leader. Conventional commits: `feat(flights): add round-trip search (FLT-11)`.

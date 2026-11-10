@@ -1,0 +1,44 @@
+AI PROMPT LOG (spec section 11.1)
+Record every prompt that materially contributed to the project.
+
+================================================
+Date: 2026-11-10
+Student: <your name>
+Tool: Claude (Anthropic)
+Related Requirement: Project setup; ACC-01..19; FLT-01..04, 08, 09, 11, 12, 15, 17, 22, 25; GEN-07, 09, 10; ITN-18; all schemas
+
+Prompt:
+Uploaded the project description PDF and asked: "I need you to help me with everything."
+Chose "build backend scaffold" as the first step.
+
+How the output was used:
+Generated the initial NestJS backend scaffold: project structure, MongoDB schemas for all
+domains, global auth/roles guards with httpOnly-cookie JWT, account lockout, admin seeding,
+admin account/provider/report management, audit log + notifications services, reference-data
+seed script, airline profile/policies, flight creation with time-zone conversion, flight search,
+concurrency-safe seat holds with an expiry job, FXRatesAPI service, and endpoint stubs for the
+remaining requirements. The team reviewed the code, ran the included smoke tests
+(race test: 20 parallel holds for 5 seats -> exactly 5 succeed), and will implement the
+remaining endpoints marked TODO.
+================================================
+
+================================================
+Date: 2026-11-10
+Student: <your name>
+Tool: Claude (Anthropic)
+Related Requirement: ACC-01..19, FLT-01..30, GEN-01/05/06/08/11/12, PAY-04, ITN-18, all schemas
+
+Prompt:
+Attached the official requirements workbook (Final SP1 Reviewed Requirements.xlsx) and
+Mock_Data.xlsx and asked to align the scaffold with them.
+
+How the output was used:
+Reworked the backend to the exact workbook rules: access + refresh cookies with server-side
+sessions and a 30-minute idle timeout, consent on registration, password rule (8+ chars,
+letter + digit), admin-created providers and moderators with temporary passwords, single
+platform currency, cabin fares/baggage per FLT-04, infant 10% fare, passenger-type checks
+against date of birth, booking summary, 10-minute Pending Payment holds, Departed/Completed
+jobs, image-upload validation, and a seed script for the official CSV format.
+Also found and fixed a bug where ObjectId references were stored as strings.
+69 end-to-end checks pass (backend/test/smoke.mjs).
+================================================

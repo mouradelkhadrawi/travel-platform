@@ -1,0 +1,99 @@
+import { Body, Controller, Get, Module, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FlightsService } from './flights.service';
+import { CabinDto, CreateFlightDto, FlightSearchDto } from './flights.dto';
+import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators';
+import { Role } from '../common/enums';
+import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
+import { ReferenceModule } from '../reference/reference.module';
+import { AirlinesModule } from '../airlines/airlines.module';
+
+@ApiTags('Flights')
+@Controller('flights')
+export class FlightsController {
+  constructor(private readonly service: FlightsService) {}
+
+  @Post()
+  @ApiCookieAuth()
+  @Roles(Role.AIRLINE_MODERATOR)
+  @ApiOperation({ summary: 'FLT-03 Create a flight with cabins (times are LOCAL to each airport, stored UTC)' })
+  create(@CurrentUser() u: AuthUser, @Body() dto: CreateFlightDto) {
+    return this.service.create(u, dto);
+  }
+
+  // NOTE: 'search' must be declared BEFORE ':id' or Nest would treat "search" as an id.
+  @Public()
+  @Get('search')
+  @ApiOperation({ summary: 'FLT-11/12/15 One-way / round-trip search: passengers, optional cabin, price range, sort' })
+  search(@Query() q: FlightSearchDto) {
+    return this.service.search(q);
+  }
+
+  @Public()
+  @Get(':id')
+  @ApiOperation({ summary: 'FLT-17 Flight details: local times, cabins, seats remaining, baggage, cancellation policy' })
+  get(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() u?: AuthUser) {
+    return this.service.get(id, u);
+  }
+
+  @Patch(':id')
+  @ApiCookieAuth()
+  @Roles(Role.AIRLINE_MODERATOR)
+  @ApiOperation({ summary: 'FLT-05 Modify schedule (notifies passengers) [TODO]' })
+  update(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: Record<string, unknown>) {
+    return this.service.update(u, id, dto);
+  }
+
+  @Post(':id/cancel')
+  @ApiCookieAuth()
+  @Roles(Role.AIRLINE_MODERATOR)
+  @ApiOperation({ summary: 'FLT-06 Cancel flight -> cancel bookings, refund, notify [TODO]' })
+  cancel(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.cancel(u, id);
+  }
+
+  @Post(':id/cabins')
+  @ApiCookieAuth()
+  @Roles(Role.AIRLINE_MODERATOR)
+  @ApiOperation({ summary: 'FLT-04 Add a cabin class with seats and prices' })
+  addCabin(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: CabinDto) {
+    return this.service.addCabin(u, id, dto);
+  }
+
+  @Patch(':id/cabins/:cabinId')
+  @ApiCookieAuth()
+  @Roles(Role.AIRLINE_MODERATOR)
+  @ApiOperation({ summary: 'FLT-04/05 Update cabin seats / prices [TODO]' })
+  updateCabin(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Param('cabinId', ParseObjectIdPipe) cabinId: string,
+    @Body() dto: Record<string, unknown>,
+  ) {
+    return this.service.updateCabin(u, id, cabinId, dto);
+  }
+
+  @Get(':id/bookings')
+  @ApiCookieAuth()
+  @Roles(Role.AIRLINE_MODERATOR, Role.ADMIN)
+  @ApiOperation({ summary: 'FLT-29 Bookings on this flight [TODO]' })
+  bookings(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.bookings(u, id);
+  }
+
+  @Get(':id/passengers/export')
+  @ApiCookieAuth()
+  @Roles(Role.AIRLINE_MODERATOR, Role.ADMIN)
+  @ApiOperation({ summary: 'FLT-29 Export passenger list as CSV [TODO]' })
+  export(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.exportPassengers(u, id);
+  }
+}
+
+@Module({
+  imports: [ReferenceModule, AirlinesModule],
+  controllers: [FlightsController],
+  providers: [FlightsService],
+  exports: [FlightsService],
+})
+export class FlightsModule {}
