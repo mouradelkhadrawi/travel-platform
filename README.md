@@ -53,9 +53,18 @@ npm run start:dev
 3. Moderator: as admin `POST /api/airlines` → `POST /api/admin/moderators` with that `providerId` and a temporary
    password → log in as the moderator → `PATCH /api/auth/change-password` (required first).
 
+### Payments (Stripe TEST mode)
+Put your sandbox `sk_test_...` key in `STRIPE_SECRET_KEY`. In Swagger: hold a flight → `GET /bookings/flight/{id}/policies`
+→ `POST .../accept-policies` → `POST /payments` (returns `clientSecret`). To complete a test payment without a frontend,
+install the Stripe CLI (`brew install stripe/stripe-cli/stripe`, `stripe login`) and run
+`stripe payment_intents confirm <pi_id> --payment-method pm_card_visa`, then `GET /payments/{paymentId}` → booking CONFIRMED.
+Test cards in the frontend (Milestone 2): `4242 4242 4242 4242` succeeds, `4000 0000 0000 0002` is declined.
+Webhooks locally: `stripe listen --forward-to localhost:3000/api/payments/webhook` and copy the `whsec_...` into `.env`.
+
 ### Tests
-`node test/smoke.mjs` runs 69 end-to-end checks against the running API. **Only use a local test database**
-(it creates accounts and edits data). Needs `ADMIN_EMAIL=admin@travel.local` / `ADMIN_PASSWORD=Admin2345`.
+`node test/smoke.mjs` runs 100 end-to-end checks against the running API. **Only use a local test database**
+(it creates accounts and edits data). Needs `ADMIN_EMAIL=admin@travel.local` / `ADMIN_PASSWORD=Admin2345` and
+`STRIPE_SECRET_KEY=sk_test_fake` (offline stand-in for Stripe).
 
 ## Architecture decisions (be ready to explain these in the evaluation)
 
@@ -72,6 +81,8 @@ npm run start:dev
 | Duplicate flights | Unique index `{airline, flightNumber, departureLocalDate}` | FLT-03 enforced by the DB |
 | Reference data | Seeded with the CSV keys (`iata_code`, `city_id`, `code`) as our keys | Evaluators use the same identifiers (spec 5.1) |
 | Currency | One platform currency for bookings (PAY-04); FX conversion only for itinerary budgets | ITN-18 |
+| Payments | Booking confirmed only after the **backend** sees `succeeded` from Stripe (webhook or re-check); all status changes conditional | PAY-01; duplicate webhooks, double clicks and late payments are all safe |
+| Refunds | Percent from the tiers **snapshotted at booking time**; airline cancellation = 100% | PAY-03, FLT-09 |
 | Uploads | File **bytes** checked (JPG/PNG signature), 5 MB, served from `/uploads` | GEN-08; the file extension and Content-Type are client-controlled |
 | Hotel rooms | One `RoomNight` doc per (room, night) with a **unique index**, inserted inside a transaction | Overlapping bookings become impossible at DB level; multi-room = all-or-nothing |
 | Time zones | DB stores **UTC only**; convert with each airport's IANA zone at input/output (luxon) | Spec 6.7 |

@@ -1,89 +1,98 @@
-import { Body, Controller, Get, HttpCode, Module, Param, Post, Req } from '@nestjs/common';
-import { ApiCookieAuth, ApiExcludeEndpoint, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
-import { RawBodyRequest } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Module, Param, ParseEnumPipe, Post, RawBodyRequest, Req } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ApiCookieAuth, ApiExcludeEndpoint, ApiOperation, ApiParam, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { IsIn, IsMongoId } from 'class-validator';
 import { Request } from 'express';
-import { Public, Roles } from '../common/decorators';
+import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators';
 import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
-import { todo } from '../common/utils/todo';
+import { BookingType, PaymentsService } from './payments.service';
+import { createStripeClient, STRIPE } from './stripe.client';
+
+enum BookingTypeParam {
+  flight = 'flight',
+  hotel = 'hotel',
+}
+
+class CreatePaymentDto {
+  @ApiProperty({ enum: ['flight', 'hotel'] }) @IsIn(['flight', 'hotel']) bookingType: BookingType;
+  @ApiProperty() @IsMongoId() bookingId: string;
+}
 
 /**
- * PAYMENTS - owner: ______   (npm i stripe ; use TEST keys sk_test_...)
+ * PAYMENTS (Stripe TEST mode) - PAY-01/02/03
  *
- * Flow:
- * 1. GET  /bookings/:type/:id/policies        -> show policy text (airline/hotel cancellation + baggage)
- * 2. POST /bookings/:type/:id/accept-policies -> store booking.policyAcceptance = { acceptedAt, policySnapshot }
- * 3. POST /payments { bookingType, bookingId } -> refuse if policies not accepted / not PENDING_PAYMENT / hold expired;
- *       stripe.paymentIntents.create({ amount: Math.round(total*100), currency, metadata: { bookingId, bookingType } })
- *       save Payment(PENDING) + booking.paymentId; return { clientSecret } to the frontend (Stripe Elements)
- * 4. Stripe calls POST /payments/webhook -> verify with stripe.webhooks.constructEvent(req.rawBody, sig, secret)
- *       payment_intent.succeeded      -> Payment SUCCEEDED; booking CONFIRMED (only if still PENDING_PAYMENT!),
- *                                         ticket numbers, RoomNights HELD->BOOKED, notify user (FLT-23, HTL-17)
- *         ...if the booking already EXPIRED when the money arrives -> refund it immediately
- *       payment_intent.payment_failed -> Payment FAILED; booking stays unconfirmed (user may retry before expiry)
- * 5. Hold expiry (FlightBookingsService.expireHolds) -> stripe.paymentIntents.cancel(id), Payment CANCELLED
- * 6. PAY-03 refunds: stripe.refunds.create({ payment_intent, amount }) -> Refund PENDING -> REFUNDED/FAILED
- *       (webhook charge.refunded / refund.failed), shown on booking details, notify user.
- * Never trust the frontend saying "paid": always verify with Stripe server-side. Never store card data.
- * All amounts are in the platform currency (PAY-04, config booking.platformCurrency).
- * Local webhook testing: `stripe listen --forward-to localhost:3000/api/payments/webhook`
+ * Frontend flow:
+ *  1. GET  /bookings/:type/:id/policies          -> show policies + checkbox
+ *  2. POST /bookings/:type/:id/accept-policies   -> stores acceptance + timestamp
+ *  3. POST /payments { bookingType, bookingId }  -> { paymentId, clientSecret }
+ *  4. Stripe Elements + stripe.confirmPayment({ clientSecret }) in the browser (card data never touches our server)
+ *  5. Poll GET /payments/:paymentId until SUCCEEDED (it re-checks with Stripe) -> booking is CONFIRMED
+ *     Failed card -> status FAILED with failureReason; call POST /payments again to retry before the hold expires.
+ *
+ * Webhook (optional locally, recommended): stripe listen --forward-to localhost:3000/api/payments/webhook
+ * and put the printed whsec_... in STRIPE_WEBHOOK_SECRET.
+ * Test cards: 4242 4242 4242 4242 succeeds, 4000 0000 0000 0002 is declined (any future date, any CVC).
  */
 @ApiTags('Payments')
 @ApiCookieAuth()
 @Controller()
 export class PaymentsController {
+  constructor(private readonly payments: PaymentsService) {}
+
   @Get('bookings/:type/:id/policies')
   @Roles(Role.USER)
-  @ApiParam({ name: 'type', enum: ['flight', 'hotel'] })
-  @ApiOperation({ summary: 'PAY-02 Policies: airline cancellation + baggage / hotel cancellation + check-in/out [TODO]' })
-  policies(@Param('type') _t: string, @Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('PAY-02');
+  @ApiParam({ name: 'type', enum: BookingTypeParam })
+  @ApiOperation({ summary: 'PAY-02 Policies to accept: cancellation tiers + baggage (flight) / cancellation + check-in/out (hotel)' })
+  policies(@CurrentUser() u: AuthUser, @Param('type', new ParseEnumPipe(BookingTypeParam)) type: BookingType, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.payments.getPolicies(u, type, id);
   }
 
   @Post('bookings/:type/:id/accept-policies')
+  @HttpCode(200)
   @Roles(Role.USER)
-  @ApiParam({ name: 'type', enum: ['flight', 'hotel'] })
-  @ApiOperation({ summary: 'PAY-02 Acceptance checkbox -> stored with timestamp [TODO]' })
-  accept(@Param('type') _t: string, @Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('PAY-02');
+  @ApiParam({ name: 'type', enum: BookingTypeParam })
+  @ApiOperation({ summary: 'PAY-02 Accept policies (stored with timestamp; required before payment)' })
+  accept(@CurrentUser() u: AuthUser, @Param('type', new ParseEnumPipe(BookingTypeParam)) type: BookingType, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.payments.acceptPolicies(u, type, id);
   }
 
   @Post('payments')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'PAY-01 Create Stripe PaymentIntent for a held booking [TODO]' })
-  create(@Body() _d: Record<string, unknown>) {
-    return todo('PAY-01');
-  }
-
-  @Post('payments/:id/retry')
-  @Roles(Role.USER)
-  @ApiOperation({ summary: 'PAY-01 Retry a failed payment (while hold is valid) [TODO]' })
-  retry(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('PAY-01');
+  @ApiOperation({ summary: 'PAY-01 Start / retry payment for a Pending Payment booking -> clientSecret for Stripe Elements' })
+  create(@CurrentUser() u: AuthUser, @Body() dto: CreatePaymentDto) {
+    return this.payments.createPayment(u, dto.bookingType, dto.bookingId);
   }
 
   @Get('payments/:id')
   @Roles(Role.USER, Role.ADMIN)
-  @ApiOperation({ summary: 'PAY-01 Payment status [TODO]' })
-  get(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('PAY-01');
+  @ApiOperation({ summary: 'PAY-01 Payment status (re-verified with Stripe while pending; confirms the booking on success)' })
+  get(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.payments.getPayment(u, id);
   }
 
   @Public()
   @Post('payments/webhook')
   @HttpCode(200)
   @ApiExcludeEndpoint() // called by Stripe, not by users
-  webhook(@Req() _req: RawBodyRequest<Request>) {
-    return todo('PAY-01', 'verify signature with req.rawBody');
+  webhook(@Req() req: RawBodyRequest<Request>, @Headers('stripe-signature') signature?: string) {
+    return this.payments.handleWebhook(req.rawBody, signature);
   }
 
   @Get('refunds/:id')
   @Roles(Role.USER, Role.ADMIN)
-  @ApiOperation({ summary: 'PAY-03 Refund status [TODO]' })
-  refund(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('PAY-03');
+  @ApiOperation({ summary: 'PAY-03 Refund status: PENDING / REFUNDED / FAILED' })
+  refund(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.payments.getRefund(u, id);
   }
 }
 
-@Module({ controllers: [PaymentsController] })
+@Module({
+  controllers: [PaymentsController],
+  providers: [
+    PaymentsService,
+    { provide: STRIPE, inject: [ConfigService], useFactory: createStripeClient },
+  ],
+  exports: [PaymentsService],
+})
 export class PaymentsModule {}

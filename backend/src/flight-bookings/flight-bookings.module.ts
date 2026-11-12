@@ -5,6 +5,7 @@ import { FlightBookingRequestDto, MyFlightBookingsQueryDto } from './flight-book
 import { AuthUser, CurrentUser, Roles } from '../common/decorators';
 import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
+import { PaymentsModule } from '../payments/payments.module';
 
 @ApiTags('Flight bookings')
 @ApiCookieAuth()
@@ -41,22 +42,31 @@ export class FlightBookingsController {
     return this.service.getOne(u, id);
   }
 
-  @Post(':id/cancel')
+  @Get(':id/cancellation-preview')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'FLT-26 Cancel per airline tiers + refund [TODO]' })
+  @ApiOperation({ summary: 'FLT-26 Refund amount if cancelled now (show before confirming)' })
+  preview(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.cancellationPreview(u, id);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @Roles(Role.USER)
+  @ApiOperation({ summary: 'FLT-26 Cancel a confirmed booking before departure, refund per airline tiers' })
   cancel(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
     return this.service.cancel(u, id);
   }
 
   @Get(':id/e-ticket')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'FLT-23 E-ticket PDF for a confirmed booking [TODO]' })
+  @ApiOperation({ summary: 'FLT-23 E-ticket PDF for a confirmed booking [TODO - ticket numbers already issued]' })
   eTicket(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
     return this.service.eTicket(u, id);
   }
 }
 
 @Module({
+  imports: [PaymentsModule],
   controllers: [FlightBookingsController],
   providers: [FlightBookingsService],
   exports: [FlightBookingsService],

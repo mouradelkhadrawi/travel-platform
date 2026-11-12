@@ -1,7 +1,7 @@
 // End-to-end smoke test of the REAL HTTP API.
 // ⚠ Run ONLY against a fresh LOCAL test database - it creates ~30 accounts and edits data directly.
 // Needs: API running on :3000, seeded reference data (mock CSVs), and in .env
-//   ADMIN_EMAIL=admin@travel.local  ADMIN_PASSWORD=Admin2345
+//   ADMIN_EMAIL=admin@travel.local  ADMIN_PASSWORD=Admin2345  STRIPE_SECRET_KEY=sk_test_fake (offline FakeStripe)
 // Usage (from backend/):  node test/smoke.mjs
 import 'dotenv/config';
 import mongoose from 'mongoose';
@@ -214,6 +214,97 @@ ok((await users[winnerIdx].call('GET', '/notifications')).j.items.some((n) => n.
 await admin.call('PATCH', `/admin/providers/airline/${airline._id}/reactivate`);
 r = await admin.call('GET', `/admin/bookings?type=flight&dateFrom=${D('12-01')}&dateTo=${D('12-31')}`);
 ok(r.j.total === 5, 'ACC-17 bookings filtered by type + date range', JSON.stringify(r.j).slice(0, 200));
+
+
+// ================= payments (PAY-01/02/03) - needs STRIPE_SECRET_KEY=sk_test_fake =================
+const winners = results.map((x, i) => (x.s === 201 ? i : -1)).filter((i) => i >= 0);
+const [W1, W2, W3, W4] = winners.slice(1, 5).map((i) => ({ c: users[i], b: results[i].j }));
+const hook = async (type, obj) => {
+  const res = await fetch(B + '/payments/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': 'fake' }, body: JSON.stringify({ id: 'evt_test', type, data: { object: obj } }) });
+  return res.status;
+};
+const piOf = async (paymentId) => (await db.collection('payments').findOne({ _id: new mongoose.Types.ObjectId(paymentId) })).stripePaymentIntentId;
+const bookingOf = (id) => db.collection('flightbookings').findOne({ _id: new mongoose.Types.ObjectId(id) });
+const seatsNow = async () => (await db.collection('flights').findOne({ _id: new mongoose.Types.ObjectId(flight._id) })).cabins[0].availableSeats;
+
+r = await W1.c.call('POST', '/payments', { bookingType: 'flight', bookingId: W1.b._id });
+ok(r.s === 400 && /accept/i.test(r.j.message), 'PAY-02 cannot pay before accepting policies', JSON.stringify(r.j));
+r = await W1.c.call('GET', `/bookings/flight/${W1.b._id}/policies`);
+ok(r.s === 200 && r.j.policies.legs[0].cancellationTiers.length === 2 && r.j.accepted === null, 'PAY-02 policies shown (tiers + baggage)', JSON.stringify(r.j).slice(0, 200));
+ok((await W2.c.call('GET', `/bookings/flight/${W1.b._id}/policies`)).s === 403, "ACC-11 can't see another user's booking policies");
+r = await W1.c.call('POST', `/bookings/flight/${W1.b._id}/accept-policies`);
+ok(r.s === 200 && r.j.acceptedAt && (await bookingOf(W1.b._id)).policyAcceptance?.policySnapshot, 'PAY-02 acceptance stored with timestamp + snapshot');
+
+r = await W1.c.call('POST', '/payments', { bookingType: 'flight', bookingId: W1.b._id });
+const pay1 = r.j;
+ok(r.s === 201 && pay1.clientSecret && pay1.status === 'PENDING' && pay1.amount === 200, 'PAY-01 PaymentIntent created, clientSecret returned', JSON.stringify(r.j));
+r = await W1.c.call('POST', '/payments', { bookingType: 'flight', bookingId: W1.b._id });
+ok(r.j.paymentId === pay1.paymentId, 'PAY-01 second click reuses the same payment (no double charge)');
+const pi1 = await piOf(pay1.paymentId);
+
+ok((await fetch(B + '/payments/webhook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status === 400, 'webhook without Stripe signature rejected');
+await hook('payment_intent.payment_failed', { object: 'payment_intent', id: pi1, status: 'requires_payment_method', last_payment_error: { message: 'Your card was declined.' } });
+r = await W1.c.call('GET', `/payments/${pay1.paymentId}`);
+ok(r.j.status === 'FAILED' && r.j.failureReason === 'Your card was declined.' && (await bookingOf(W1.b._id)).status === 'PENDING_PAYMENT', 'PAY-01 failed payment: booking stays unconfirmed, reason shown', JSON.stringify(r.j));
+ok(!('stripePaymentIntentId' in r.j), 'Stripe ids not exposed to the client');
+r = await W1.c.call('POST', '/payments', { bookingType: 'flight', bookingId: W1.b._id });
+ok(r.j.paymentId === pay1.paymentId && r.j.status === 'PENDING', 'PAY-01 retry after failure');
+
+await hook('payment_intent.succeeded', { object: 'payment_intent', id: pi1, status: 'succeeded' });
+await hook('payment_intent.succeeded', { object: 'payment_intent', id: pi1, status: 'succeeded' }); // Stripe may send twice
+let bk = await bookingOf(W1.b._id);
+ok(bk.status === 'CONFIRMED' && !bk.holdExpiresAt && /^\d{13}$/.test(bk.passengers[0].ticketNumber || ''), 'PAY-01/FLT-23 webhook confirms booking + ticket number');
+const confirms = (await W1.c.call('GET', '/notifications')).j.items.filter((n) => n.type === 'BOOKING_CONFIRMED').length;
+ok(confirms === 1, 'duplicate webhook processed once', confirms);
+ok((await W1.c.call('POST', '/payments', { bookingType: 'flight', bookingId: W1.b._id })).s === 409, 'cannot pay a confirmed booking again');
+
+// FLT-26 user cancellation (flight is months away -> 7+ days tier = 100%)
+r = await W1.c.call('GET', `/flight-bookings/${W1.b._id}/cancellation-preview`);
+ok(r.j.refundPercent === 100 && r.j.refundAmount === 200, 'FLT-26 preview shows refund before confirming', JSON.stringify(r.j));
+const seatsBefore = await seatsNow();
+r = await W1.c.call('POST', `/flight-bookings/${W1.b._id}/cancel`);
+ok(r.s === 200 && r.j.booking.status === 'CANCELLED' && r.j.refund?.status === 'REFUNDED' && r.j.refund.amount === 200, 'FLT-26/PAY-03 cancelled + refunded per tier', JSON.stringify(r.j).slice(0, 300));
+ok((await seatsNow()) === seatsBefore + 1, 'FLT-26 seat released');
+ok((await W1.c.call('POST', `/flight-bookings/${W1.b._id}/cancel`)).s === 409, 'cannot cancel twice (no double refund)');
+ok((await W1.c.call('GET', `/refunds/${r.j.refund._id}`)).j.status === 'REFUNDED', 'PAY-03 refund status visible');
+ok((await W2.c.call('GET', `/refunds/${r.j.refund._id}`)).s === 403, "can't read another user's refund");
+ok((await W1.c.call('GET', '/flight-bookings?group=CANCELLED')).j.total === 1, 'FLT-25 Cancelled group');
+// tier maths: 3 days before with tiers {7:100, 2:50} -> 50%
+await db.collection('flightbookings').updateOne({ _id: new mongoose.Types.ObjectId(W1.b._id) }, { $set: { status: 'CONFIRMED', 'segments.0.departureTime': new Date(Date.now() + 3.5 * 86400000) } });
+r = await W1.c.call('GET', `/flight-bookings/${W1.b._id}/cancellation-preview`);
+ok(r.j.refundPercent === 50 && r.j.daysBeforeDeparture === 3, 'FLT-09 tier selection: 3 days -> 50%', JSON.stringify(r.j));
+await db.collection('flightbookings').updateOne({ _id: new mongoose.Types.ObjectId(W1.b._id) }, { $set: { 'segments.0.departureTime': new Date(Date.now() + 0.5 * 86400000) } });
+ok((await W1.c.call('GET', `/flight-bookings/${W1.b._id}/cancellation-preview`)).j.refundPercent === 0, 'FLT-09 no tier applies -> 0%');
+await db.collection('flightbookings').updateOne({ _id: new mongoose.Types.ObjectId(W1.b._id) }, { $set: { status: 'CANCELLED' } });
+
+// verification without webhook: GET /payments/:id re-checks Stripe
+await W2.c.call('POST', `/bookings/flight/${W2.b._id}/accept-policies`);
+const pay2 = (await W2.c.call('POST', '/payments', { bookingType: 'flight', bookingId: W2.b._id })).j;
+await hook('payment_intent.processing', { object: 'payment_intent', id: await piOf(pay2.paymentId), status: 'succeeded' }); // ignored event, only updates fake Stripe state
+ok((await bookingOf(W2.b._id)).status === 'PENDING_PAYMENT', 'unrelated webhook event does not confirm');
+r = await W2.c.call('GET', `/payments/${pay2.paymentId}`);
+ok(r.j.status === 'SUCCEEDED' && (await bookingOf(W2.b._id)).status === 'CONFIRMED', 'PAY-01 GET /payments/:id verifies with Stripe and confirms');
+
+// paid after the hold expired -> automatic full refund
+await W3.c.call('POST', `/bookings/flight/${W3.b._id}/accept-policies`);
+const pay3 = (await W3.c.call('POST', '/payments', { bookingType: 'flight', bookingId: W3.b._id })).j;
+await db.collection('flightbookings').updateOne({ _id: new mongoose.Types.ObjectId(W3.b._id) }, { $set: { status: 'EXPIRED' } });
+await hook('payment_intent.succeeded', { object: 'payment_intent', id: await piOf(pay3.paymentId), status: 'succeeded' });
+const late = await db.collection('refunds').findOne({ bookingId: new mongoose.Types.ObjectId(W3.b._id) });
+ok((await bookingOf(W3.b._id)).status === 'EXPIRED' && late?.reason === 'PAID_AFTER_EXPIRY' && late.refundPercent === 100, 'late payment on expired hold is fully refunded, not confirmed');
+
+// FLT-06 airline cancels the flight
+await W4.c.call('POST', `/bookings/flight/${W4.b._id}/accept-policies`);
+const pay4 = (await W4.c.call('POST', '/payments', { bookingType: 'flight', bookingId: W4.b._id })).j;
+r = await mod.call('POST', `/flights/${flight._id}/cancel`);
+ok(r.s === 200 && r.j.flight.status === 'CANCELLED' && r.j.cancelledBookings >= 1 && r.j.releasedHolds >= 1, 'FLT-06 flight cancelled, bookings handled', JSON.stringify(r.j).slice(-150));
+bk = await bookingOf(W2.b._id);
+const r2 = await db.collection('refunds').findOne({ bookingId: bk._id });
+ok(bk.status === 'CANCELLED' && bk.cancelledBy === 'AIRLINE' && r2?.refundPercent === 100 && r2.reason === 'PROVIDER_CANCELLATION', 'FLT-06/PAY-03 confirmed booking -> 100% refund');
+ok((await bookingOf(W4.b._id)).status === 'EXPIRED' && (await W4.c.call('GET', `/payments/${pay4.paymentId}`)).j.status === 'CANCELLED', 'FLT-06 pending hold expired + PaymentIntent cancelled');
+ok((await W2.c.call('GET', '/notifications')).j.items.some((n) => n.type === 'FLIGHT_CANCELLED'), 'GEN-01 passengers notified of cancellation');
+ok((await guest.call('GET', `/flights/search?from=CAI&to=DXB&departDate=${D('12-20')}`)).j.outbound.total === 0, 'FLT-06 cancelled flight hidden from search');
+ok((await mod.call('POST', `/flights/${flight._id}/cancel`)).s === 409, 'cannot cancel a flight twice');
 
 ok((await guest.call('GET', '/flights/not-an-id')).s === 400, 'malformed id -> 400');
 ok((await users[0].call('POST', '/posts', {})).s === 501, 'unimplemented endpoint -> 501');

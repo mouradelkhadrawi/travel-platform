@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Module, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Module, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FlightsService } from './flights.service';
 import { CabinDto, CreateFlightDto, FlightSearchDto } from './flights.dto';
@@ -7,6 +7,7 @@ import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
 import { ReferenceModule } from '../reference/reference.module';
 import { AirlinesModule } from '../airlines/airlines.module';
+import { FlightBookingsModule } from '../flight-bookings/flight-bookings.module';
 
 @ApiTags('Flights')
 @Controller('flights')
@@ -45,9 +46,10 @@ export class FlightsController {
   }
 
   @Post(':id/cancel')
+  @HttpCode(200)
   @ApiCookieAuth()
   @Roles(Role.AIRLINE_MODERATOR)
-  @ApiOperation({ summary: 'FLT-06 Cancel flight -> cancel bookings, refund, notify [TODO]' })
+  @ApiOperation({ summary: 'FLT-06 Cancel flight: confirmed bookings cancelled + 100% refund, holds released, passengers notified' })
   cancel(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
     return this.service.cancel(u, id);
   }
@@ -91,7 +93,7 @@ export class FlightsController {
 }
 
 @Module({
-  imports: [ReferenceModule, AirlinesModule],
+  imports: [ReferenceModule, AirlinesModule, FlightBookingsModule],
   controllers: [FlightsController],
   providers: [FlightsService],
   exports: [FlightsService],

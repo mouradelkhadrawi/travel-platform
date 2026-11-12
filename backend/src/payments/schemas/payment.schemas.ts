@@ -31,9 +31,13 @@ export class Refund {
   @Prop({ type: Object }) policyApplied?: Record<string, unknown>; // which tier matched, days remaining
   @Prop() stripeRefundId?: string;
   @Prop({ type: String, enum: RefundStatus, default: RefundStatus.PENDING }) status: RefundStatus;
-  @Prop({ enum: ['USER_CANCELLATION', 'PROVIDER_CANCELLATION'] }) reason?: string; // provider = 100% (PAY-03)
+  @Prop({ enum: ['USER_CANCELLATION', 'PROVIDER_CANCELLATION', 'PAID_AFTER_EXPIRY'] }) reason?: string; // provider = 100% (PAY-03)
+  @Prop() failureReason?: string;
 }
 
 export const PaymentSchema = SchemaFactory.createForClass(Payment);
 export const RefundSchema = SchemaFactory.createForClass(Refund);
+RefundSchema.index({ stripeRefundId: 1 }, { sparse: true });
+PaymentSchema.index({ bookingId: 1, createdAt: -1 });
 export type PaymentDocument = HydratedDocument<Payment>;
+export type RefundDocument = HydratedDocument<Refund>;

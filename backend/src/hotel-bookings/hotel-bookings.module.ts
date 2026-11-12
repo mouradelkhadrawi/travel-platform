@@ -19,6 +19,12 @@ import { todo } from '../common/utils/todo';
  *   // duplicate key error (code 11000) -> throw ConflictException('Room no longer available')
  * On payment success: RoomNight kind HELD -> BOOKED. On expiry/cancel: delete that booking's RoomNights.
  * Add @Crons like FlightBookingsService: expireHolds() and CONFIRMED -> COMPLETED after check-out (HTL-23).
+ * Payments are DONE (PaymentsModule): confirmation already turns this booking's RoomNights HELD -> BOOKED.
+ *   - booking needs: status PENDING_PAYMENT, holdExpiresAt, totalPrice, currency, reference, policySnapshot
+ *     (hotel cancellationTiers + checkInTime/checkOutTime) - the payment endpoints work for type "hotel" as-is
+ *   - on expiry: delete the booking's RoomNights + PaymentsService.cancelForExpiredBooking(b.paymentId)
+ *   - on cancellation (HTL-21): PaymentsService.refund({ bookingType: 'hotel', bookingId, percent, reason }) - copy FlightBookingsService.cancel()
+ *   - import PaymentsModule in this module to inject PaymentsService
  * Also check every night is inside one of room.availability (HTL-04).
  */
 @ApiTags('Hotel bookings')

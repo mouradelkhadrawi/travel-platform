@@ -42,3 +42,22 @@ jobs, image-upload validation, and a seed script for the official CSV format.
 Also found and fixed a bug where ObjectId references were stored as strings.
 69 end-to-end checks pass (backend/test/smoke.mjs).
 ================================================
+
+================================================
+Date: 2026-11-12
+Student: Mourad Elkhadrawi
+Tool: Claude (Anthropic)
+Related Requirement: PAY-01, PAY-02, PAY-03, FLT-06, FLT-09, FLT-23 (ticket numbers), FLT-26
+
+Prompt:
+Created a Stripe test (sandbox) account and asked Claude to build the payments part.
+
+How the output was used:
+Added the payments module: policy display and acceptance with timestamp, Stripe PaymentIntent
+creation (TEST mode, card data never reaches the backend), webhook with signature check plus
+server-side re-verification, retry after failed payment, booking confirmation with ticket numbers,
+PaymentIntent cancellation on hold expiry, automatic refund for payments arriving after expiry,
+refunds with PENDING/REFUNDED/FAILED status, user cancellation with refund preview (FLT-26) and
+airline flight cancellation with 100% refunds (FLT-06). Tested with 31 new end-to-end checks
+(100 total) using an offline stand-in for Stripe; to be checked manually with the real test key.
+================================================

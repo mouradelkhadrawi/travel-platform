@@ -29,22 +29,25 @@ Run `node test/smoke.mjs` (backend/) against a **local test DB** after big chang
 | Validation + consistent errors (`details` lists the fields), page size 10 | GEN-02, GEN-05, GEN-13 |
 | FX rates: daily DB cache, last-cached fallback, rate date | ITN-18 (service only) |
 | **All** schemas updated to the workbook rules | §5 |
+| **Payments (12 Nov):** policies + acceptance with timestamp, Stripe PaymentIntent, webhook + server-side verification, retry after failure, confirmation, ticket numbers, PaymentIntent cancelled on expiry, late payment auto-refunded | PAY-01, PAY-02, FLT-23 (tickets) |
+| **Refunds (12 Nov):** refund service with statuses, user cancellation with preview + tier refund, airline flight cancellation with 100% refunds and notifications | PAY-03, FLT-26, FLT-06, FLT-09 |
 
 ## Remaining — suggested split
 
 Each person: `feature/<REQ-ID>-...` branches, PRs into `develop`. Every stub answers 501 and has hints in the code.
 
 ### A. Flights completion — `flights.service.ts`, `flight-bookings.service.ts`
-FLT-05 (edit times/prices/seats + notify), FLT-06 (cancel flight → 100% refunds), FLT-23 (confirm + PDF e-ticket, with D), FLT-26 (user cancel with tiers), FLT-29 (bookings per flight + CSV).
+FLT-05 (edit times/prices/seats + notify), FLT-23 (PDF e-ticket only — ticket numbers already issued), FLT-29 (bookings per flight + CSV).
 
 ### B. Hotels — `hotels/hotels.module.ts`
 HTL-01–06, 08–12, 15, 24. Copy the airline pattern (admin creates, moderator edits).
 
 ### C. Hotel reservations + reviews — `hotel-bookings/hotel-bookings.module.ts`
 HTL-16, 17, 18 (transaction recipe in the file), 20, 21, 22, 23 + expiry/complete crons.
+Payment confirmation already works for hotel bookings; copy `FlightBookingsService.cancel()` for HTL-21.
 
-### D. Payments & refunds (Stripe test mode) — `payments/payments.module.ts`
-PAY-01, 02, 03. Flow written at the top of the file. Confirms bookings for A and C; refunds for A and C.
+### D. Payments — ✅ DONE
+Hotel reservations (C) plug in as described at the top of `hotel-bookings.module.ts`. Whoever had D can take FLT-05/29 from A or help B/C.
 
 ### E. Itineraries — `itineraries/itineraries.module.ts`
 ITN-01, 03, 05, 07, 08, 09, 10, 12, 14, 16, 18, 20, 21, 25, 26. Hide itineraries of deactivated users (ACC-12).
