@@ -30,30 +30,26 @@ Run `node test/smoke.mjs` (backend/) against a **local test DB** after big chang
 | FX rates: daily DB cache, last-cached fallback, rate date | ITN-18 (service only) |
 | **All** schemas updated to the workbook rules | §5 |
 | **Payments (12 Nov):** policies + acceptance with timestamp, Stripe PaymentIntent, webhook + server-side verification, retry after failure, confirmation, ticket numbers, PaymentIntent cancelled on expiry, late payment auto-refunded | PAY-01, PAY-02, FLT-23 (tickets) |
+| **Flight leftovers (12 Nov):** edit times/airports/cabins with all FLT-05 rules + passenger notification, bookings per flight + CSV export, PDF e-ticket | FLT-05, FLT-23, FLT-29 |
 | **Refunds (12 Nov):** refund service with statuses, user cancellation with preview + tier refund, airline flight cancellation with 100% refunds and notifications | PAY-03, FLT-26, FLT-06, FLT-09 |
 
-## Remaining — suggested split
+## Remaining work — owners (agreed 12 Nov)
 
-Each person: `feature/<REQ-ID>-...` branches, PRs into `develop`. Every stub answers 501 and has hints in the code.
+| Person | Parts | Requirements |
+|---|---|---|
+| **Karim** | Hotels + hotel reservations + reviews | HTL-01–06, 08–12, 15–18, 20–24 |
+| **Hamza** | Itineraries, then Blog | ITN-01–26, BLG-01–12, GEN-09 (POST /reports) |
+| **Mourad** | Done: accounts/admin, flights, payments, flight leftovers. Now: reviewing + merging all PRs, final testing | — |
 
-### A. Flights completion — `flights.service.ts`, `flight-bookings.service.ts`
-FLT-05 (edit times/prices/seats + notify), FLT-23 (PDF e-ticket only — ticket numbers already issued), FLT-29 (bookings per flight + CSV).
+Branches: `feature/<REQ-ID>-<name>` from `develop`; pull requests into **develop** (never main).
 
-### B. Hotels — `hotels/hotels.module.ts`
-HTL-01–06, 08–12, 15, 24. Copy the airline pattern (admin creates, moderator edits).
+### Karim — `hotels/hotels.module.ts`, then `hotel-bookings/hotel-bookings.module.ts`
+Copy the airline pattern (admin creates, moderator edits, `assertOwnsProvider`). Reservations: transaction recipe at the
+top of `hotel-bookings.module.ts`. Payments already confirm hotel bookings; copy `FlightBookingsService.cancel()` for HTL-21.
 
-### C. Hotel reservations + reviews — `hotel-bookings/hotel-bookings.module.ts`
-HTL-16, 17, 18 (transaction recipe in the file), 20, 21, 22, 23 + expiry/complete crons.
-Payment confirmation already works for hotel bookings; copy `FlightBookingsService.cancel()` for HTL-21.
-
-### D. Payments — ✅ DONE
-Hotel reservations (C) plug in as described at the top of `hotel-bookings.module.ts`. Whoever had D can take FLT-05/29 from A or help B/C.
-
-### E. Itineraries — `itineraries/itineraries.module.ts`
-ITN-01, 03, 05, 07, 08, 09, 10, 12, 14, 16, 18, 20, 21, 25, 26. Hide itineraries of deactivated users (ACC-12).
-
-### F. Blog & community — `blog/blog.module.ts`
-BLG-01–10, 12; GEN-09 report endpoint; "Deleted user" for deactivated authors (ACC-12).
+### Hamza — `itineraries/itineraries.module.ts`, then `blog/blog.module.ts`
+Design notes at the top of each file and in the schema files. Currency conversion: `exchange-rates.service.ts`.
+Image uploads: `common/uploads.ts`. Hide content of deactivated users (ACC-12).
 
 ### Frontend-only (Milestone 2)
 ACC-10, GEN-02/03/04, GEN-14–17 and the Next.js rendering table in the project PDF.

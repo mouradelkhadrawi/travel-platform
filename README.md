@@ -62,7 +62,7 @@ Test cards in the frontend (Milestone 2): `4242 4242 4242 4242` succeeds, `4000 
 Webhooks locally: `stripe listen --forward-to localhost:3000/api/payments/webhook` and copy the `whsec_...` into `.env`.
 
 ### Tests
-`node test/smoke.mjs` runs 100 end-to-end checks against the running API. **Only use a local test database**
+`node test/smoke.mjs` runs 119 end-to-end checks against the running API. **Only use a local test database**
 (it creates accounts and edits data). Needs `ADMIN_EMAIL=admin@travel.local` / `ADMIN_PASSWORD=Admin2345` and
 `STRIPE_SECRET_KEY=sk_test_fake` (offline stand-in for Stripe).
 

@@ -2,16 +2,17 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Model, PipelineStage, Types } from 'mongoose';
-import { Flight } from './schemas/flight.schema';
+import { Flight, FlightDocument } from './schemas/flight.schema';
+import { FlightBooking } from '../flight-bookings/schemas/flight-booking.schema';
+import { NotificationsService } from '../notifications/notifications.module';
 import { Airline } from '../airlines/schemas/airline.schema';
-import { CabinDto, CreateFlightDto, FlightSearchDto } from './flights.dto';
+import { CabinDto, CreateFlightDto, FlightBookingsQueryDto, FlightSearchDto, UpdateCabinDto, UpdateFlightDto } from './flights.dto';
 import { AuthUser } from '../common/decorators';
-import { FlightStatus, Role } from '../common/enums';
+import { BookingStatus, FlightStatus, Role } from '../common/enums';
 import { assertOwnsProvider } from '../common/guards/roles.guard';
 import { ReferenceService } from '../reference/reference.module';
 import { AirlinesService } from '../airlines/airlines.module';
 import { localDate, localToUtc, utcToLocalIso } from '../common/utils/timezone';
-import { todo } from '../common/utils/todo';
 import { FlightBookingsService } from '../flight-bookings/flight-bookings.service';
 import { AuditService } from '../audit/audit.module';
 
@@ -21,10 +22,12 @@ export class FlightsService {
 
   constructor(
     @InjectModel(Flight.name) private readonly flights: Model<Flight>,
+    @InjectModel(FlightBooking.name) private readonly bookingModel: Model<FlightBooking>,
     private readonly ref: ReferenceService,
     private readonly airlines: AirlinesService,
     private readonly bookingsService: FlightBookingsService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** FLT-02: only airports from the predefined list. */
@@ -227,26 +230,153 @@ export class FlightsService {
     if (r.modifiedCount) this.logger.log(`${r.modifiedCount} flight(s) marked DEPARTED`);
   }
 
-  // ---------------- TODO ----------------
+  // ---------------- FLT-05: edit a Scheduled flight ----------------
 
-  /**
-   * FLT-05: Scheduled flights only. Times: convert local -> UTC like create(), re-check rules,
-   * update departureLocalDate. Airports: only if the flight has NO bookings at all.
-   * Notify passengers with CONFIRMED bookings of any time change (NotificationsService.notifyMany).
-   */
-  async update(user: AuthUser, id: string, _dto: unknown) {
-    await this.ownedFlight(user, id);
-    return todo('FLT-05');
+  private assertScheduled(f: FlightDocument) {
+    if (f.status !== FlightStatus.SCHEDULED) throw new ConflictException('Only Scheduled flights can be edited');
   }
 
   /**
-   * FLT-04/05: price and seat count. Seats can't go below booked+held (= totalSeats - availableSeats).
-   * Do it atomically: findOneAndUpdate({ _id, cabins: { $elemMatch: { _id: cabinId, ... } } }, { $inc: { 'cabins.$.totalSeats': d, 'cabins.$.availableSeats': d } })
-   * with a condition that availableSeats + d >= 0. Price change doesn't affect existing bookings (they store snapshots).
+   * FLT-05: times (local, converted to UTC again) and - only while there are no bookings - airports.
+   * Booking snapshots get the new times so "upcoming", refunds and e-tickets stay correct;
+   * prices in bookings are NOT touched. Confirmed passengers are notified of any time change.
    */
-  async updateCabin(user: AuthUser, id: string, _cabinId: string, _dto: unknown) {
-    await this.ownedFlight(user, id);
-    return todo('FLT-04/05');
+  async update(user: AuthUser, id: string, dto: UpdateFlightDto) {
+    const f = await this.ownedFlight(user, id);
+    this.assertScheduled(f);
+    if (!Object.values(dto).some((v) => v !== undefined)) throw new BadRequestException('Nothing to update');
+
+    const airportsChanged =
+      (dto.originAirport && dto.originAirport.toUpperCase() !== f.originAirport) ||
+      (dto.destinationAirport && dto.destinationAirport.toUpperCase() !== f.destinationAirport);
+    if (airportsChanged) {
+      // any booking that ever held seats counts; expired holds never became bookings
+      const hasBookings = await this.bookingModel.exists({ 'segments.flightId': f._id, status: { $ne: BookingStatus.EXPIRED } });
+      if (hasBookings) throw new ConflictException({ message: 'Airports cannot be changed once the flight has bookings', details: ['originAirport', 'destinationAirport'] });
+    }
+
+    const origin = await this.airportOrThrow(dto.originAirport ?? f.originAirport, 'originAirport');
+    const dest = await this.airportOrThrow(dto.destinationAirport ?? f.destinationAirport, 'destinationAirport');
+    if (origin.iataCode === dest.iataCode) throw new BadRequestException({ message: 'Departure and arrival airports must differ', details: ['destinationAirport'] });
+
+    const departureTime = dto.departureLocal ? localToUtc(dto.departureLocal, origin.timeZone) : f.departureTime;
+    const arrivalTime = dto.arrivalLocal ? localToUtc(dto.arrivalLocal, dest.timeZone) : f.arrivalTime;
+    if (arrivalTime <= departureTime) throw new BadRequestException({ message: 'Arrival must be after departure (compared in UTC)', details: ['arrivalLocal'] });
+    if (departureTime <= new Date()) throw new BadRequestException({ message: 'Departure cannot be in the past', details: ['departureLocal'] });
+    const timesChanged = departureTime.getTime() !== f.departureTime.getTime() || arrivalTime.getTime() !== f.arrivalTime.getTime();
+
+    f.originAirport = origin.iataCode;
+    f.destinationAirport = dest.iataCode;
+    f.departureTime = departureTime;
+    f.arrivalTime = arrivalTime;
+    f.durationMinutes = Math.round((arrivalTime.getTime() - departureTime.getTime()) / 60_000);
+    f.departureLocalDate = localDate(departureTime, origin.timeZone);
+    try {
+      await f.save();
+    } catch (e) {
+      if ((e as { code?: number }).code === 11000) throw new ConflictException({ message: `${f.flightNumber} already exists on ${f.departureLocalDate}`, details: ['departureLocal'] });
+      throw e;
+    }
+
+    if (timesChanged) {
+      await this.bookingModel.updateMany(
+        { 'segments.flightId': f._id },
+        { $set: { 'segments.$[s].departureTime': departureTime, 'segments.$[s].arrivalTime': arrivalTime } },
+        { arrayFilters: [{ 's.flightId': f._id }] },
+      );
+      const userIds = await this.bookingModel.distinct('userId', { 'segments.flightId': f._id, status: BookingStatus.CONFIRMED });
+      await this.notifications.notifyMany(userIds, {
+        type: 'FLIGHT_SCHEDULE_CHANGED',
+        title: `Schedule change: ${f.flightNumber}`,
+        message: `New departure ${utcToLocalIso(departureTime, origin.timeZone)}, arrival ${utcToLocalIso(arrivalTime, dest.timeZone)} (local times).`,
+        link: `/flights/${f.id}`,
+      });
+      await this.audit.log({ actor: user, action: 'FLIGHT_RESCHEDULED', targetType: 'flight', targetId: f._id, details: { notifiedPassengers: userIds.length } });
+    }
+    return this.get(f.id, user);
+  }
+
+  /**
+   * FLT-04/05: one atomic update. Reducing seats only succeeds if availableSeats stays >= 0,
+   * i.e. never below booked + held - even if a booking happens at the same moment.
+   */
+  async updateCabin(user: AuthUser, id: string, cabinId: string, dto: UpdateCabinDto) {
+    const f = await this.ownedFlight(user, id);
+    this.assertScheduled(f);
+    const cabin = f.cabins.find((c) => String(c._id) === cabinId);
+    if (!cabin) throw new NotFoundException('Cabin not found on this flight');
+    if (dto.price === undefined && dto.totalSeats === undefined) throw new BadRequestException('Nothing to update');
+
+    const delta = dto.totalSeats !== undefined ? dto.totalSeats - cabin.totalSeats : 0;
+    const update: Record<string, unknown> = {};
+    if (dto.price !== undefined) update.$set = { 'cabins.$.price': dto.price };
+    if (delta !== 0) update.$inc = { 'cabins.$.totalSeats': delta, 'cabins.$.availableSeats': delta };
+    if (!update.$set && !update.$inc) return this.get(id, user);
+
+    const elem: Record<string, unknown> = { _id: cabin._id };
+    if (delta < 0) elem.availableSeats = { $gte: -delta };
+    const updated = await this.flights.findOneAndUpdate({ _id: f._id, status: FlightStatus.SCHEDULED, cabins: { $elemMatch: elem } }, update, { new: true });
+    if (!updated) {
+      const fresh = (await this.flights.findById(f._id))!.cabins.find((c) => String(c._id) === cabinId)!;
+      const taken = fresh.totalSeats - fresh.availableSeats;
+      throw new ConflictException({ message: `Cannot reduce below ${taken} seat(s) already booked or held`, details: ['totalSeats'] });
+    }
+    return this.get(id, user);
+  }
+
+  // ---------------- FLT-29: bookings per flight ----------------
+
+  private async bookingRows(flightId: Types.ObjectId, status?: string) {
+    const statuses = status ? [status] : [BookingStatus.CONFIRMED, BookingStatus.COMPLETED, BookingStatus.CANCELLED];
+    const bookings = await this.bookingModel
+      .find({ 'segments.flightId': flightId, status: { $in: statuses } })
+      .sort({ createdAt: 1 })
+      .lean();
+    return bookings.map((b) => {
+      const seg = b.segments.find((s) => String(s.flightId) === String(flightId))!;
+      return {
+        bookingId: b._id,
+        reference: b.reference,
+        // a flown trip still counts as Confirmed for the airline (FLT-29 shows Confirmed or Cancelled)
+        status: b.status === BookingStatus.CANCELLED ? 'CANCELLED' : 'CONFIRMED',
+        cabinClass: seg.cabinClass,
+        seats: seg.seats,
+        passengers: b.passengers.map((p) => ({ fullName: p.fullName, type: p.type, ticketNumber: p.ticketNumber ?? null, extraBags: p.extraBags })),
+      };
+    });
+  }
+
+  /** FLT-29: bookings (reference, passenger names, cabin, seats, status) + seats remaining per cabin. */
+  async bookings(user: AuthUser, id: string, q: FlightBookingsQueryDto) {
+    const f = await this.ownedFlight(user, id);
+    const rows = await this.bookingRows(f._id, q.status);
+    const start = (q.page - 1) * q.limit;
+    return {
+      flight: { id: f._id, flightNumber: f.flightNumber, status: f.status, departureTime: f.departureTime },
+      seatsRemaining: f.cabins.map((c) => ({ cabinClass: c.cabinClass, totalSeats: c.totalSeats, seatsRemaining: c.availableSeats })),
+      items: rows.slice(start, start + q.limit),
+      page: q.page,
+      limit: q.limit,
+      total: rows.length,
+      totalPages: Math.ceil(rows.length / q.limit),
+    };
+  }
+
+  /** FLT-29: passenger list as CSV - one line per passenger. */
+  async exportPassengers(user: AuthUser, id: string) {
+    const f = await this.ownedFlight(user, id);
+    const rows = await this.bookingRows(f._id);
+    const esc = (v: unknown) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      // quote + double quotes; prefix formula characters so Excel doesn't execute them (CSV injection)
+      const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const lines = [['Reference', 'Status', 'Cabin', 'Passenger', 'Type', 'Ticket number', 'Extra bags'].map(esc).join(',')];
+    for (const r of rows) {
+      for (const p of r.passengers) lines.push([r.reference, r.status, r.cabinClass, p.fullName, p.type, p.ticketNumber, p.extraBags].map(esc).join(','));
+    }
+    return { filename: `${f.flightNumber}-${f.departureLocalDate}-passengers.csv`, csv: lines.join('\r\n') + '\r\n' };
   }
 
   /**
@@ -264,17 +394,5 @@ export class FlightsService {
     const result = await this.bookingsService.cancelAllForFlight(cancelled._id);
     await this.audit.log({ actor: user, action: 'FLIGHT_CANCELLED', targetType: 'flight', targetId: cancelled._id, details: result });
     return { flight: cancelled, ...result };
-  }
-
-  /** FLT-29: bookings with segments.flightId = id (reference, passenger names, cabin, seats, status), seats remaining per cabin. */
-  async bookings(user: AuthUser, id: string) {
-    await this.ownedFlight(user, id);
-    return todo('FLT-29');
-  }
-
-  /** FLT-29: same data as text/csv - use @Header('Content-Type', 'text/csv') and @Header('Content-Disposition', ...). */
-  async exportPassengers(user: AuthUser, id: string) {
-    await this.ownedFlight(user, id);
-    return todo('FLT-29');
   }
 }

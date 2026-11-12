@@ -9,9 +9,10 @@ import { FlightBooking } from './schemas/flight-booking.schema';
 import { AuthUser } from '../common/decorators';
 import { BookingStatus, CabinClass, FlightStatus, PassengerType, Role } from '../common/enums';
 import { referenceCode } from '../common/utils/reference-code';
-import { ageOn } from '../common/utils/timezone';
+import { ageOn, utcToLocalIso } from '../common/utils/timezone';
+import { renderETicket, TicketLeg } from './e-ticket.pdf';
+import { ReferenceService } from '../reference/reference.module';
 import { daysUntil, money, refundPercentFor, Tier } from '../common/utils/refund';
-import { todo } from '../common/utils/todo';
 import { paginate } from '../common/utils/paginate';
 import { NotificationsService } from '../notifications/notifications.module';
 import { PaymentsService } from '../payments/payments.service';
@@ -36,6 +37,7 @@ export class FlightBookingsService {
     private readonly config: ConfigService,
     private readonly notifications: NotificationsService,
     private readonly payments: PaymentsService,
+    private readonly ref: ReferenceService,
   ) {}
 
   private bad(message: string, field?: string): never {
@@ -393,8 +395,32 @@ export class FlightBookingsService {
     return { cancelledBookings: confirmed, releasedHolds: pending };
   }
 
-  /** FLT-23: CONFIRMED only. PDF e-ticket: reference, passengers + ticket numbers, legs in LOCAL time, baggage. (npm i pdfkit) */
-  async eTicket(_user: AuthUser, _id: string) {
-    return todo('FLT-23 (PDF)', 'ticket numbers are already issued on payment confirmation');
+  /** FLT-23: downloadable PDF e-ticket - owner only, Confirmed (or Completed) bookings. */
+  async eTicket(user: AuthUser, id: string) {
+    const b = await this.bookings.findById(id).lean();
+    if (!b) throw new NotFoundException('Booking not found');
+    if (String(b.userId) !== user.id) throw new ForbiddenException('You do not have access to this booking');
+    if (b.status !== BookingStatus.CONFIRMED && b.status !== BookingStatus.COMPLETED) {
+      throw new ConflictException('An e-ticket is only available for confirmed bookings');
+    }
+    const fmt = (iso: string, zone: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} (${zone})`;
+    const legs: TicketLeg[] = [];
+    for (const s of b.segments) {
+      const [o, d] = await Promise.all([this.ref.findAirport(s.originAirport), this.ref.findAirport(s.destinationAirport)]);
+      const oz = o?.timeZone ?? 'UTC';
+      const dz = d?.timeZone ?? 'UTC';
+      const fb = s.policySnapshot?.freeBaggage as { bags: number; maxKgPerBag: number } | undefined;
+      legs.push({
+        flightNumber: s.flightNumber,
+        airline: String(s.policySnapshot?.airline ?? ''),
+        cabinClass: s.cabinClass,
+        from: o ? `${o.iataCode} - ${o.name} (${o.cityName})` : s.originAirport,
+        to: d ? `${d.iataCode} - ${d.name} (${d.cityName})` : s.destinationAirport,
+        departureLocal: fmt(utcToLocalIso(s.departureTime, oz), oz),
+        arrivalLocal: fmt(utcToLocalIso(s.arrivalTime, dz), dz),
+        freeBaggage: fb ? `${fb.bags} bag(s) x ${fb.maxKgPerBag} kg` : '-',
+      });
+    }
+    return { filename: `e-ticket-${b.reference}.pdf`, pdf: await renderETicket(b as never, legs) };
   }
 }

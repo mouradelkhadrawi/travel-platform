@@ -1,11 +1,12 @@
-import { Body, Controller, Get, HttpCode, Module, Param, Post, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Module, Param, Post, Query, StreamableFile } from '@nestjs/common';
+import { ApiCookieAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { FlightBookingsService } from './flight-bookings.service';
 import { FlightBookingRequestDto, MyFlightBookingsQueryDto } from './flight-bookings.dto';
 import { AuthUser, CurrentUser, Roles } from '../common/decorators';
 import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
 import { PaymentsModule } from '../payments/payments.module';
+import { ReferenceModule } from '../reference/reference.module';
 
 @ApiTags('Flight bookings')
 @ApiCookieAuth()
@@ -59,14 +60,16 @@ export class FlightBookingsController {
 
   @Get(':id/e-ticket')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'FLT-23 E-ticket PDF for a confirmed booking [TODO - ticket numbers already issued]' })
-  eTicket(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
-    return this.service.eTicket(u, id);
+  @ApiProduces('application/pdf')
+  @ApiOperation({ summary: 'FLT-23 Download the e-ticket (PDF) of a confirmed booking' })
+  async eTicket(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    const { filename, pdf } = await this.service.eTicket(u, id);
+    return new StreamableFile(pdf, { type: 'application/pdf', disposition: `attachment; filename="${filename}"` });
   }
 }
 
 @Module({
-  imports: [PaymentsModule],
+  imports: [PaymentsModule, ReferenceModule],
   controllers: [FlightBookingsController],
   providers: [FlightBookingsService],
   exports: [FlightBookingsService],
