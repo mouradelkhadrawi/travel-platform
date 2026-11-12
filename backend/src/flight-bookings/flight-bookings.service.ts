@@ -10,10 +10,11 @@ import { AuthUser } from '../common/decorators';
 import { BookingStatus, CabinClass, FlightStatus, PassengerType, Role } from '../common/enums';
 import { referenceCode } from '../common/utils/reference-code';
 import { ageOn } from '../common/utils/timezone';
-import { money } from '../common/utils/refund';
+import { daysUntil, money, refundPercentFor, Tier } from '../common/utils/refund';
 import { todo } from '../common/utils/todo';
 import { paginate } from '../common/utils/paginate';
 import { NotificationsService } from '../notifications/notifications.module';
+import { PaymentsService } from '../payments/payments.service';
 import { FlightBookingRequestDto, MyFlightBookingsQueryDto, PassengerDto } from './flight-bookings.dto';
 
 const INFANT_FARE_RATIO = 0.1; // FLT-12b
@@ -34,6 +35,7 @@ export class FlightBookingsService {
     @InjectModel(FlightBooking.name) private readonly bookings: Model<FlightBooking>,
     private readonly config: ConfigService,
     private readonly notifications: NotificationsService,
+    private readonly payments: PaymentsService,
   ) {}
 
   private bad(message: string, field?: string): never {
@@ -241,7 +243,7 @@ export class FlightBookingsService {
       );
       if (!b) break;
       for (const s of b.segments) await this.release(s.flightId, s.cabinId, s.seats);
-      // TODO(PAY-01): cancel the Stripe PaymentIntent of b.paymentId
+      await this.payments.cancelForExpiredBooking(b.paymentId); // PAY-01: intent can no longer be paid
       await this.notifications.notify(b.userId, {
         type: 'BOOKING_EXPIRED',
         title: `Booking ${b.reference} expired`,
@@ -287,21 +289,112 @@ export class FlightBookingsService {
     return b;
   }
 
-  // ======================= TODO =======================
+  // ======================= cancellation (FLT-26, FLT-06) =======================
+
+  /** Refund % from the OUTBOUND leg's tiers as they were when the user booked (FLT-12a, PAY-02 snapshot). */
+  private refundTerms(b: FlightBooking) {
+    const out = b.segments[0];
+    const tiers = ((out.policySnapshot?.cancellationTiers as Tier[]) ?? []).map((t) => ({ minDaysBefore: t.minDaysBefore, refundPercent: t.refundPercent }));
+    const days = daysUntil(out.departureTime);
+    const { percent, tier } = refundPercentFor(tiers, days);
+    return { percent, amount: money((b.totalPrice * percent) / 100), daysRemaining: days, tierApplied: tier ?? null, tiers };
+  }
+
+  private async ownConfirmedUpcoming(user: AuthUser, id: string) {
+    const b = await this.bookings.findById(id);
+    if (!b) throw new NotFoundException('Booking not found');
+    if (String(b.userId) !== user.id) throw new ForbiddenException('You do not have access to this booking');
+    if (b.status !== BookingStatus.CONFIRMED) throw new ConflictException('Only confirmed bookings can be cancelled');
+    if (b.segments[0].departureTime <= new Date()) throw new ConflictException('The flight has already departed');
+    return b;
+  }
+
+  /** FLT-26: show the refund before the user confirms. */
+  async cancellationPreview(user: AuthUser, id: string) {
+    const b = await this.ownConfirmedUpcoming(user, id);
+    const t = this.refundTerms(b);
+    return { reference: b.reference, totalPaid: b.totalPrice, currency: b.currency, refundPercent: t.percent, refundAmount: t.amount, daysBeforeDeparture: t.daysRemaining, tierApplied: t.tierApplied };
+  }
 
   /**
-   * FLT-26: own CONFIRMED booking, before departure of the first segment.
-   * GET-style preview first (refund amount), then confirm. Refund % from the OUTBOUND segment's
-   * policySnapshot.cancellationTiers using refundPercentFor(tiers, daysUntil(departure)) - FLT-12a.
-   * Atomic: findOneAndUpdate({ _id, userId, status: CONFIRMED }, { status: CANCELLED, cancelledBy: 'USER' })
-   * then release() each segment, PaymentsService.refund() if amount > 0 (PAY-03), notify.
+   * FLT-26: cancel own confirmed booking. The status change is atomic (CONFIRMED -> CANCELLED),
+   * so a double click can never refund twice. Seats go back to the flights.
    */
-  async cancel(_user: AuthUser, _id: string) {
-    return todo('FLT-26');
+  async cancel(user: AuthUser, id: string) {
+    const b = await this.ownConfirmedUpcoming(user, id);
+    const t = this.refundTerms(b);
+    const cancelled = await this.bookings.findOneAndUpdate(
+      { _id: b._id, userId: b.userId, status: BookingStatus.CONFIRMED },
+      { status: BookingStatus.CANCELLED, cancelledAt: new Date(), cancelledBy: 'USER' },
+      { new: true },
+    );
+    if (!cancelled) throw new ConflictException('Booking was already cancelled');
+
+    for (const s of cancelled.segments) await this.release(s.flightId, s.cabinId, s.seats);
+    const refund = await this.payments.refund({
+      bookingType: 'flight',
+      bookingId: cancelled._id,
+      percent: t.percent,
+      reason: 'USER_CANCELLATION',
+      policyApplied: { daysBeforeDeparture: t.daysRemaining, tierApplied: t.tierApplied, tiers: t.tiers },
+    });
+    if (refund) {
+      cancelled.refundId = refund._id;
+      await cancelled.save();
+    }
+    await this.notifications.notify(cancelled.userId, {
+      type: 'BOOKING_CANCELLED',
+      title: `Booking ${cancelled.reference} cancelled`,
+      message: refund ? `Refund: ${refund.amount} ${cancelled.currency} (${t.percent}%) - ${refund.status.toLowerCase()}` : 'No refund applies under the airline policy.',
+      link: `/bookings/flights/${cancelled.id}`,
+    });
+    return { booking: cancelled, refund };
+  }
+
+  /**
+   * FLT-06: the airline cancelled a flight. Every confirmed booking on it is cancelled with a 100%
+   * refund (PAY-03); unpaid holds expire. Seats on the OTHER leg of a round trip are returned too.
+   * Returns how many bookings were affected.
+   */
+  async cancelAllForFlight(flightId: Types.ObjectId) {
+    let confirmed = 0;
+    let pending = 0;
+    const affected = await this.bookings.find({ 'segments.flightId': flightId, status: { $in: [BookingStatus.CONFIRMED, BookingStatus.PENDING_PAYMENT] } });
+    for (const b of affected) {
+      const wasConfirmed = b.status === BookingStatus.CONFIRMED;
+      const next = wasConfirmed
+        ? { status: BookingStatus.CANCELLED, cancelledAt: new Date(), cancelledBy: 'AIRLINE' }
+        : { status: BookingStatus.EXPIRED };
+      const updated = await this.bookings.findOneAndUpdate({ _id: b._id, status: b.status }, next, { new: true });
+      if (!updated) continue; // changed meanwhile (paid / expired) - skip safely
+      for (const s of updated.segments) {
+        if (String(s.flightId) !== String(flightId)) await this.release(s.flightId, s.cabinId, s.seats);
+      }
+      if (wasConfirmed) {
+        confirmed++;
+        const refund = await this.payments.refund({ bookingType: 'flight', bookingId: updated._id, percent: 100, reason: 'PROVIDER_CANCELLATION' });
+        if (refund) {
+          updated.refundId = refund._id;
+          await updated.save();
+        }
+      } else {
+        pending++;
+        await this.payments.cancelForExpiredBooking(updated.paymentId);
+      }
+      await this.notifications.notify(updated.userId, {
+        type: 'FLIGHT_CANCELLED',
+        title: `Flight cancelled - booking ${updated.reference}`,
+        message: wasConfirmed
+          ? `The airline cancelled your flight. You will receive a full refund of ${updated.totalPrice} ${updated.currency}.`
+          : 'The airline cancelled this flight before your payment was completed.',
+        link: `/bookings/flights/${updated.id}`,
+      });
+    }
+    return { cancelledBookings: confirmed, releasedHolds: pending };
   }
 
   /** FLT-23: CONFIRMED only. PDF e-ticket: reference, passengers + ticket numbers, legs in LOCAL time, baggage. (npm i pdfkit) */
   async eTicket(_user: AuthUser, _id: string) {
-    return todo('FLT-23');
+    return todo('FLT-23 (PDF)', 'ticket numbers are already issued on payment confirmation');
   }
 }

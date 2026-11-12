@@ -12,6 +12,8 @@ import { ReferenceService } from '../reference/reference.module';
 import { AirlinesService } from '../airlines/airlines.module';
 import { localDate, localToUtc, utcToLocalIso } from '../common/utils/timezone';
 import { todo } from '../common/utils/todo';
+import { FlightBookingsService } from '../flight-bookings/flight-bookings.service';
+import { AuditService } from '../audit/audit.module';
 
 @Injectable()
 export class FlightsService {
@@ -21,6 +23,8 @@ export class FlightsService {
     @InjectModel(Flight.name) private readonly flights: Model<Flight>,
     private readonly ref: ReferenceService,
     private readonly airlines: AirlinesService,
+    private readonly bookingsService: FlightBookingsService,
+    private readonly audit: AuditService,
   ) {}
 
   /** FLT-02: only airports from the predefined list. */
@@ -246,13 +250,20 @@ export class FlightsService {
   }
 
   /**
-   * FLT-06: SCHEDULED -> CANCELLED (hidden from search). Every CONFIRMED booking -> CANCELLED
-   * with a 100% refund (PAY-03, cancelledBy: 'AIRLINE'); PENDING_PAYMENT holds -> EXPIRED (seats released,
-   * PaymentIntents cancelled); notify all passengers.
+   * FLT-06: SCHEDULED -> CANCELLED (atomic, so it happens once), hidden from search and no longer
+   * bookable. Then every booking on it: confirmed -> cancelled + 100% refund, holds -> expired; all notified.
    */
   async cancel(user: AuthUser, id: string) {
-    await this.ownedFlight(user, id);
-    return todo('FLT-06');
+    const f = await this.ownedFlight(user, id);
+    const cancelled = await this.flights.findOneAndUpdate(
+      { _id: f._id, status: FlightStatus.SCHEDULED },
+      { status: FlightStatus.CANCELLED, cancelledAt: new Date() },
+      { new: true },
+    );
+    if (!cancelled) throw new ConflictException('Only Scheduled flights can be cancelled');
+    const result = await this.bookingsService.cancelAllForFlight(cancelled._id);
+    await this.audit.log({ actor: user, action: 'FLIGHT_CANCELLED', targetType: 'flight', targetId: cancelled._id, details: result });
+    return { flight: cancelled, ...result };
   }
 
   /** FLT-29: bookings with segments.flightId = id (reference, passenger names, cabin, seats, status), seats remaining per cabin. */
