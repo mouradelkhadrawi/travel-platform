@@ -61,3 +61,20 @@ refunds with PENDING/REFUNDED/FAILED status, user cancellation with refund previ
 airline flight cancellation with 100% refunds (FLT-06). Tested with 31 new end-to-end checks
 (100 total) using an offline stand-in for Stripe; to be checked manually with the real test key.
 ================================================
+
+================================================
+Date: 2026-11-12
+Student: Mourad Elkhadrawi
+Tool: Claude (Anthropic)
+Related Requirement: FLT-05, FLT-23, FLT-29
+
+Prompt:
+Asked Claude to build the remaining flight requirements assigned to me.
+
+How the output was used:
+Added flight editing (times re-converted from local time, airports locked once bookings
+exist, cabin price/seat changes done atomically so seats never drop below booked + held,
+booking snapshots updated, confirmed passengers notified), the moderator's bookings list
+per flight with seats remaining and a CSV export (with CSV-injection protection), and a
+downloadable PDF e-ticket for confirmed bookings. 19 new end-to-end checks (119 total).
+================================================
