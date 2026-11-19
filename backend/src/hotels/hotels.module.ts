@@ -13,8 +13,10 @@ import { CreateHotelDto, HotelPoliciesDto, UpdateHotelDto } from './hotels.dto';
 import { HotelsService } from './hotels.service';
 import { AddRangeDto, CalendarQueryDto, ChangeAvailabilityDto, CreateRoomDto, UpdateRoomDto } from './rooms.dto';
 import { RoomsService } from './rooms.service';
+import { HotelSearchDto, OptionalStayQueryDto, StayQueryDto } from './search.dto';
 
 /**
+ * 
  * HOTELS - owner: Karim
  * ADMIN creates the hotel (HTL-01), then its moderator via POST /admin/moderators;
  * every moderator write calls assertOwnsProvider(user, hotelId) inside the services.
@@ -34,18 +36,18 @@ export class HotelsController {
     return this.service.create(u, dto);
   }
 
-  @Public()
+    @Public()
   @Get('search')
-  @ApiOperation({ summary: 'HTL-11/12 Search by city or country, dates, guests, rooms + price/rating filters [TODO]' })
-  search(@Query() _q: Record<string, unknown>) {
-    return todo('HTL-11/12', 'active hotels with >= rooms free for every night (inside availability, no RoomNight) whose combined maxOccupancy covers guests; price = cheapest qualifying room');
+  @ApiOperation({ summary: 'HTL-11/12 Search by city or country, dates, guests, rooms + price/rating filters and sorting' })
+  search(@Query() q: HotelSearchDto) {
+    return this.service.search(q);
   }
 
-  @Public()
+   @Public()
   @Get(':id')
-  @ApiOperation({ summary: 'HTL-02 Hotel details (profile, photos, amenities, times, cancellation tiers, rating)' })
-  get(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() u?: AuthUser) {
-    return this.service.get(id, u);
+  @ApiOperation({ summary: 'HTL-02 Hotel details (profile, photos, amenities, times, tiers, rating); add checkIn + checkOut to include available rooms' })
+  get(@Param('id', ParseObjectIdPipe) id: string, @Query() q: OptionalStayQueryDto, @CurrentUser() u?: AuthUser) {
+    return this.service.get(id, u, q);
   }
 
   @Patch(':id')
@@ -116,11 +118,11 @@ export class HotelsController {
     return this.rooms.removeRoom(u, id, roomId);
   }
 
-  @Public()
+   @Public()
   @Get(':id/rooms/available')
-  @ApiOperation({ summary: 'HTL-15 Rooms free for the dates: type, beds, occupancy, price/night, stay total [TODO]' })
-  available(@Param('id', ParseObjectIdPipe) _id: string, @Query() _q: Record<string, unknown>) {
-    return todo('HTL-15');
+  @ApiOperation({ summary: 'HTL-15 Rooms free for the dates: type, beds, occupancy, price/night, stay total' })
+  available(@Param('id', ParseObjectIdPipe) id: string, @Query() q: StayQueryDto) {
+    return this.service.availableRooms(id, q);
   }
 
   @Post(':id/rooms/:roomId/availability')

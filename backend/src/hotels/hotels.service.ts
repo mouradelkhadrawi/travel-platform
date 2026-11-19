@@ -1,8 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { FilterQuery, Model } from 'mongoose';
-import { Hotel } from './schemas/hotel.schemas';
+import { FilterQuery, Model, Types } from 'mongoose';
+import { Hotel, Room, RoomNight } from './schemas/hotel.schemas';
 import { CreateHotelDto, HotelPoliciesDto, UpdateHotelDto } from './hotels.dto';
+import { HotelSearchDto, HotelSortBy, OptionalStayQueryDto, StayQueryDto } from './search.dto';
+import { bad, ParsedStay, parseStay, round2 } from './stay';
 import { AuthUser } from '../common/decorators';
 import { Role } from '../common/enums';
 import { assertOwnsProvider } from '../common/guards/roles.guard';
@@ -10,10 +12,28 @@ import { AuditService } from '../audit/audit.module';
 import { ReferenceService } from '../reference/reference.module';
 import { deleteImage, MAX_IMAGES_PER_ITEM, saveImage } from '../common/uploads';
 
+type SearchItem = {
+  hotelId: Types.ObjectId;
+  name: string;
+  cityName: string;
+  countryCode: string;
+  starRating?: number;
+  averageRating: number;
+  ratingCount: number;
+  image?: string;
+  amenities: string[];
+  startingPricePerNight: number;
+  nights: number;
+  startingStayTotal: number;
+  freeRooms: number;
+};
+
 @Injectable()
 export class HotelsService {
   constructor(
     @InjectModel(Hotel.name) private readonly hotels: Model<Hotel>,
+    @InjectModel(Room.name) private readonly rooms: Model<Room>,
+    @InjectModel(RoomNight.name) private readonly nights: Model<RoomNight>,
     private readonly reference: ReferenceService,
     private readonly audit: AuditService,
   ) {}
@@ -43,12 +63,17 @@ export class HotelsService {
   }
 
   /** HTL-02: deactivated hotels are hidden from the public, visible to admins and their own moderator. */
-  async get(id: string, viewer?: AuthUser) {
+  async get(id: string, viewer?: AuthUser, stay?: OptionalStayQueryDto) {
     const hotel = await this.hotels.findById(id).lean();
     const privileged = viewer && (viewer.role === Role.ADMIN || viewer.providerId === id);
     if (!hotel || (!hotel.isActive && !privileged)) throw new NotFoundException('Hotel not found');
     if (!privileged) delete (hotel as { moderatorId?: unknown }).moderatorId;
-    return hotel;
+
+    if (!stay || (!stay.checkIn && !stay.checkOut)) return hotel;
+    if (!stay.checkIn || !stay.checkOut) bad(['Send both checkIn and checkOut, or neither']);
+    if (!hotel.isActive) return hotel;
+    const parsed = parseStay(stay.checkIn!, stay.checkOut!);
+    return { ...hotel, availableRooms: await this.roomsForStay(hotel._id, parsed) };
   }
 
   /** HTL-01 (moderator: own hotel) */
@@ -105,5 +130,152 @@ export class HotelsService {
     const updated = await this.hotels.findByIdAndUpdate(id, { $pull: { images: { _id: imageId } } }, { new: true });
     deleteImage(image.url);
     return updated;
+  }
+
+  /**
+   * Active rooms that are free on EVERY night of the stay, grouped by hotel id.
+   * Free on night D = D is inside one of the room's availability ranges AND no RoomNight exists for (room, D).
+   * An expired hold no longer blocks the room (the expiry job deletes it later).
+   */
+  async freeRoomsByHotel(hotelIds: Types.ObjectId[], stay: ParsedStay) {
+    const candidates = await this.rooms
+      .find({
+        hotelId: { $in: hotelIds },
+        isActive: true,
+        availability: { $elemMatch: { from: { $lte: stay.lastNight }, to: { $gte: stay.checkIn } } },
+      })
+      .lean();
+    // adjacent ranges can together cover the stay, so every night is checked one by one
+    const covered = candidates.filter((room) =>
+      stay.dates.every((d) => room.availability.some((a) => a.from <= d && a.to >= d)),
+    );
+    const byHotel = new Map<string, typeof covered>();
+    if (!covered.length) return byHotel;
+
+    const busy = await this.nights
+      .find(
+        {
+          roomId: { $in: covered.map((r) => r._id) },
+          date: { $gte: stay.checkIn, $lte: stay.lastNight },
+          $or: [{ kind: { $ne: 'HELD' } }, { expiresAt: { $gt: new Date() } }],
+        },
+        'roomId',
+      )
+      .lean();
+    const busyIds = new Set(busy.map((n) => String(n.roomId)));
+
+    for (const room of covered) {
+      if (busyIds.has(String(room._id))) continue;
+      const key = String(room.hotelId);
+      let list = byHotel.get(key);
+      if (!list) {
+        list = [];
+        byHotel.set(key, list);
+      }
+      list.push(room);
+    }
+    return byHotel;
+  }
+
+  /** HTL-15: free rooms of one hotel with price per night and total for the stay. */
+  private async roomsForStay(hotelId: Types.ObjectId, stay: ParsedStay) {
+    const list = (await this.freeRoomsByHotel([hotelId], stay)).get(String(hotelId)) ?? [];
+    return [...list]
+      .sort((a, b) => a.pricePerNight - b.pricePerNight)
+      .map((r) => ({
+        roomId: r._id,
+        roomNumber: r.roomNumber,
+        roomType: r.roomType,
+        beds: r.beds,
+        maxOccupancy: r.maxOccupancy,
+        pricePerNight: r.pricePerNight,
+        totalPrice: round2(r.pricePerNight * stay.nights),
+      }));
+  }
+
+  /** HTL-15 */
+  async availableRooms(id: string, q: StayQueryDto) {
+    const hotel = await this.hotels.findOne({ _id: id, isActive: true }, '_id name').lean();
+    if (!hotel) throw new NotFoundException('Hotel not found');
+    const stay = parseStay(q.checkIn, q.checkOut);
+    return {
+      hotelId: hotel._id,
+      checkIn: q.checkIn,
+      checkOut: q.checkOut,
+      nights: stay.nights,
+      rooms: await this.roomsForStay(hotel._id, stay),
+    };
+  }
+
+  /**
+   * HTL-11 + HTL-12 (also used by ITN-25).
+   * A hotel is listed if it is active, has at least `rooms` free rooms for the whole stay and the
+   * `rooms` biggest of them together hold the guests. Its price is its cheapest free room.
+   */
+  async search(q: HotelSearchDto) {
+    if (!q.cityId && !q.countryCode) bad(['Send cityId or countryCode']);
+    if (q.minPrice !== undefined && q.maxPrice !== undefined && q.minPrice > q.maxPrice) {
+      bad(['minPrice cannot be greater than maxPrice']);
+    }
+    const stay = parseStay(q.checkIn, q.checkOut);
+    const wanted = q.rooms ?? 1;
+
+    const filter: FilterQuery<Hotel> = { isActive: true };
+    if (q.cityId) filter.cityId = q.cityId;
+    if (q.countryCode) filter.countryCode = q.countryCode;
+    if (q.minRating !== undefined) {
+      filter.ratingCount = { $gt: 0 }; // unrated hotels are excluded when a rating filter is set
+      filter.averageRating = { $gte: q.minRating };
+    }
+    const hotels = await this.hotels.find(filter).lean();
+    const free = await this.freeRoomsByHotel(hotels.map((h) => h._id), stay);
+
+    const items: SearchItem[] = [];
+    for (const h of hotels) {
+      const list = free.get(String(h._id)) ?? [];
+      if (list.length < wanted) continue;
+      const capacity = [...list]
+        .sort((a, b) => b.maxOccupancy - a.maxOccupancy)
+        .slice(0, wanted)
+        .reduce((sum, r) => sum + r.maxOccupancy, 0);
+      if (capacity < q.guests) continue;
+
+      const price = Math.min(...list.map((r) => r.pricePerNight));
+      if (q.minPrice !== undefined && price < q.minPrice) continue;
+      if (q.maxPrice !== undefined && price > q.maxPrice) continue;
+
+      items.push({
+        hotelId: h._id,
+        name: h.name,
+        cityName: h.cityName,
+        countryCode: h.countryCode,
+        starRating: h.starRating,
+        averageRating: h.averageRating,
+        ratingCount: h.ratingCount,
+        image: h.images?.[0]?.url,
+        amenities: h.amenities,
+        startingPricePerNight: price,
+        nights: stay.nights,
+        startingStayTotal: round2(price * stay.nights),
+        freeRooms: list.length,
+      });
+    }
+
+    const sortBy = q.sortBy ?? HotelSortBy.PRICE;
+    const dir = (q.order ?? (sortBy === HotelSortBy.RATING ? 'desc' : 'asc')) === 'desc' ? -1 : 1;
+    items.sort((a, b) => {
+      const diff = sortBy === HotelSortBy.RATING ? a.averageRating - b.averageRating : a.startingPricePerNight - b.startingPricePerNight;
+      return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
+    });
+
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 10;
+    return {
+      items: items.slice((page - 1) * limit, page * limit),
+      page,
+      limit,
+      total: items.length,
+      totalPages: Math.ceil(items.length / limit),
+    };
   }
 }
