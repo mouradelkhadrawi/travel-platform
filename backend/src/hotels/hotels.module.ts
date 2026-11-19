@@ -11,18 +11,20 @@ import { todo } from '../common/utils/todo';
 import { ReferenceModule } from '../reference/reference.module';
 import { CreateHotelDto, HotelPoliciesDto, UpdateHotelDto } from './hotels.dto';
 import { HotelsService } from './hotels.service';
+import { AddRangeDto, CalendarQueryDto, ChangeAvailabilityDto, CreateRoomDto, UpdateRoomDto } from './rooms.dto';
+import { RoomsService } from './rooms.service';
 
 /**
  * HOTELS - owner: Karim
  * ADMIN creates the hotel (HTL-01), then its moderator via POST /admin/moderators;
- * every moderator write calls assertOwnsProvider(user, hotelId) inside HotelsService.
+ * every moderator write calls assertOwnsProvider(user, hotelId) inside the services.
  * Availability design: hotels/schemas/hotel.schemas.ts (Room.availability ranges + RoomNight unique index).
  * All prices are in the platform currency (PAY-04). Dates are whole days (UTC midnight).
  */
 @ApiTags('Hotels')
 @Controller('hotels')
 export class HotelsController {
-  constructor(private readonly service: HotelsService) {}
+  constructor(private readonly service: HotelsService, private readonly rooms: RoomsService) {}
 
   @Post()
   @ApiCookieAuth()
@@ -88,25 +90,30 @@ export class HotelsController {
   @Post(':id/rooms')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR)
-  @ApiOperation({ summary: 'HTL-03 Add a room (number unique in hotel, type, beds, max occupancy, price) [TODO]' })
-  addRoom(@Param('id', ParseObjectIdPipe) _id: string, @Body() _dto: Record<string, unknown>) {
-    return todo('HTL-03');
+  @ApiOperation({ summary: 'HTL-03 Add a room (number unique in hotel, type, beds, max occupancy, price)' })
+  addRoom(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: CreateRoomDto) {
+    return this.rooms.addRoom(u, id, dto);
   }
 
   @Patch(':id/rooms/:roomId')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR)
-  @ApiOperation({ summary: 'HTL-05 Edit beds, occupancy, price, availability [TODO]' })
-  updateRoom(@Param('id', ParseObjectIdPipe) _id: string, @Param('roomId', ParseObjectIdPipe) _r: string, @Body() _d: Record<string, unknown>) {
-    return todo('HTL-05');
+  @ApiOperation({ summary: 'HTL-05 Edit room type, beds, occupancy, price (existing reservations keep their price)' })
+  updateRoom(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Param('roomId', ParseObjectIdPipe) roomId: string,
+    @Body() dto: UpdateRoomDto,
+  ) {
+    return this.rooms.updateRoom(u, id, roomId, dto);
   }
 
   @Delete(':id/rooms/:roomId')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR)
-  @ApiOperation({ summary: 'HTL-06 Delete room (only if never reserved) [TODO]' })
-  removeRoom(@Param('id', ParseObjectIdPipe) _id: string, @Param('roomId', ParseObjectIdPipe) _r: string) {
-    return todo('HTL-06');
+  @ApiOperation({ summary: 'HTL-06 Delete room (only if never reserved)' })
+  removeRoom(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Param('roomId', ParseObjectIdPipe) roomId: string) {
+    return this.rooms.removeRoom(u, id, roomId);
   }
 
   @Public()
@@ -119,25 +126,35 @@ export class HotelsController {
   @Post(':id/rooms/:roomId/availability')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR)
-  @ApiOperation({ summary: 'HTL-04 Add a non-overlapping bookable date range [TODO]' })
-  setAvailability(@Param('id', ParseObjectIdPipe) _id: string, @Param('roomId', ParseObjectIdPipe) _r: string, @Body() _d: Record<string, unknown>) {
-    return todo('HTL-04');
+  @ApiOperation({ summary: 'HTL-04 Add a non-overlapping bookable date range' })
+  setAvailability(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Param('roomId', ParseObjectIdPipe) roomId: string,
+    @Body() dto: AddRangeDto,
+  ) {
+    return this.rooms.addRange(u, id, roomId, dto);
   }
 
   @Patch(':id/rooms/:roomId/availability')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR)
-  @ApiOperation({ summary: 'HTL-05/06 Edit ranges, block dates (RoomNight BLOCKED), deactivate - reject overlaps with Confirmed/Pending [TODO]' })
-  changeAvailability(@Param('id', ParseObjectIdPipe) _id: string, @Param('roomId', ParseObjectIdPipe) _r: string, @Body() _d: Record<string, unknown>) {
-    return todo('HTL-05/06');
+  @ApiOperation({ summary: 'HTL-05/06 UPDATE_RANGE, REMOVE_RANGE, BLOCK, UNBLOCK, DEACTIVATE, ACTIVATE (rejected if it overlaps Confirmed/Pending reservations)' })
+  changeAvailability(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Param('roomId', ParseObjectIdPipe) roomId: string,
+    @Body() dto: ChangeAvailabilityDto,
+  ) {
+    return this.rooms.changeAvailability(u, id, roomId, dto);
   }
 
   @Get(':id/availability')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR, Role.ADMIN)
-  @ApiOperation({ summary: 'HTL-08 Per room per night: Available / Booked (reference) / Blocked [TODO]' })
-  calendar(@Param('id', ParseObjectIdPipe) _id: string, @Query() _q: Record<string, unknown>) {
-    return todo('HTL-08');
+  @ApiOperation({ summary: 'HTL-08 Per room per night: Available / Booked (reference) / Blocked' })
+  calendar(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Query() q: CalendarQueryDto) {
+    return this.rooms.calendar(u, id, q);
   }
 
   @Get(':id/reservations')
@@ -159,7 +176,7 @@ export class HotelsController {
 @Module({
   imports: [ReferenceModule],
   controllers: [HotelsController],
-  providers: [HotelsService],
+  providers: [HotelsService, RoomsService],
   exports: [HotelsService], // Hamza reuses search() for ITN-25 (added in Step 3)
 })
 export class HotelsModule {}
