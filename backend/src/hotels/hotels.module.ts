@@ -1,27 +1,35 @@
-import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Put, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  Body, Controller, Delete, Get, Module, Param, Patch, Post, Put, Query, UploadedFile, UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators';
 import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
+import { IMAGE_UPLOAD_BODY, IMAGE_UPLOAD_OPTIONS } from '../common/uploads';
 import { todo } from '../common/utils/todo';
+import { ReferenceModule } from '../reference/reference.module';
+import { CreateHotelDto, HotelPoliciesDto, UpdateHotelDto } from './hotels.dto';
+import { HotelsService } from './hotels.service';
 
 /**
- * HOTELS - owner: ______
- * Follow AirlinesModule: ADMIN creates the hotel (HTL-01), then its moderator via POST /admin/moderators;
- * every moderator write calls assertOwnsProvider(user, hotelId).
+ * HOTELS - owner: Karim
+ * ADMIN creates the hotel (HTL-01), then its moderator via POST /admin/moderators;
+ * every moderator write calls assertOwnsProvider(user, hotelId) inside HotelsService.
  * Availability design: hotels/schemas/hotel.schemas.ts (Room.availability ranges + RoomNight unique index).
  * All prices are in the platform currency (PAY-04). Dates are whole days (UTC midnight).
- * Replace `Record<string, unknown>` bodies with real DTOs (see airlines.dto.ts for examples).
  */
 @ApiTags('Hotels')
 @Controller('hotels')
 export class HotelsController {
+  constructor(private readonly service: HotelsService) {}
+
   @Post()
   @ApiCookieAuth()
   @Roles(Role.ADMIN)
-  @ApiOperation({ summary: 'HTL-01 (admin) Create hotel profile [TODO]' })
-  create(@CurrentUser() _u: AuthUser, @Body() _dto: Record<string, unknown>) {
-    return todo('HTL-01', 'copy AirlinesService.create; validate cityId with ReferenceService.findCity');
+  @ApiOperation({ summary: 'HTL-01 (admin) Create hotel profile - then create its moderator via POST /admin/moderators' })
+  create(@CurrentUser() u: AuthUser, @Body() dto: CreateHotelDto) {
+    return this.service.create(u, dto);
   }
 
   @Public()
@@ -33,17 +41,48 @@ export class HotelsController {
 
   @Public()
   @Get(':id')
-  @ApiOperation({ summary: 'HTL-02 Hotel details [TODO]' })
-  get(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('HTL-02');
+  @ApiOperation({ summary: 'HTL-02 Hotel details (profile, photos, amenities, times, cancellation tiers, rating)' })
+  get(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() u?: AuthUser) {
+    return this.service.get(id, u);
   }
 
   @Patch(':id')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR)
-  @ApiOperation({ summary: 'HTL-01 Edit hotel profile (own hotel) [TODO]' })
-  update(@Param('id', ParseObjectIdPipe) _id: string, @Body() _dto: Record<string, unknown>) {
-    return todo('HTL-01');
+  @ApiOperation({ summary: 'HTL-01 Edit hotel profile (own hotel only)' })
+  update(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: UpdateHotelDto) {
+    return this.service.update(u, id, dto);
+  }
+
+  @Post(':id/images')
+  @ApiCookieAuth()
+  @Roles(Role.HOTEL_MODERATOR)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(IMAGE_UPLOAD_BODY)
+  @UseInterceptors(FileInterceptor('file', IMAGE_UPLOAD_OPTIONS))
+  @ApiOperation({ summary: 'HTL-01/GEN-08 Upload a hotel photo (JPG/PNG <= 5 MB, max 5 per hotel)' })
+  addImage(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @UploadedFile() file: Express.Multer.File) {
+    return this.service.addImage(u, id, file);
+  }
+
+  @Delete(':id/images/:imageId')
+  @ApiCookieAuth()
+  @Roles(Role.HOTEL_MODERATOR)
+  @ApiOperation({ summary: 'HTL-01 Delete a hotel photo' })
+  removeImage(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Param('imageId', ParseObjectIdPipe) imageId: string,
+  ) {
+    return this.service.removeImage(u, id, imageId);
+  }
+
+  @Put(':id/policies')
+  @ApiCookieAuth()
+  @Roles(Role.HOTEL_MODERATOR)
+  @ApiOperation({ summary: 'HTL-09/10 Check-in/out times + cancellation tiers (days before check-in)' })
+  policies(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: HotelPoliciesDto) {
+    return this.service.setPolicies(u, id, dto);
   }
 
   @Post(':id/rooms')
@@ -101,14 +140,6 @@ export class HotelsController {
     return todo('HTL-08');
   }
 
-  @Put(':id/policies')
-  @ApiCookieAuth()
-  @Roles(Role.HOTEL_MODERATOR)
-  @ApiOperation({ summary: 'HTL-09/10 Check-in/out times + cancellation tiers (days before check-in) [TODO]' })
-  policies(@Param('id', ParseObjectIdPipe) _id: string, @Body() _d: Record<string, unknown>) {
-    return todo('HTL-09/10');
-  }
-
   @Get(':id/reservations')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR, Role.ADMIN)
@@ -125,5 +156,10 @@ export class HotelsController {
   }
 }
 
-@Module({ controllers: [HotelsController] })
+@Module({
+  imports: [ReferenceModule],
+  controllers: [HotelsController],
+  providers: [HotelsService],
+  exports: [HotelsService], // Hamza reuses search() for ITN-25 (added in Step 3)
+})
 export class HotelsModule {}
