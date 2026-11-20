@@ -8,6 +8,17 @@ NestJS + MongoDB Atlas backend (Milestone 1), Next.js frontend (Milestone 2).
 | 1 | Backend & REST API, evaluated through Swagger | **20 Nov 2026** |
 | 2 | Next.js frontend + integration | **11 Dec 2026** |
 
+## Team
+
+TA: **Amr**
+
+| Name | GIU ID | Responsibilities | Requirements |
+|---|---|---|---|
+| Mourad Elkhadrawi (team leader) | 16002563 | Project setup and architecture; accounts, authentication and admin; reference data; airlines and flights (search, booking, seat holds, e-tickets); Stripe payments and refunds; code reviews and merging | ACC-01..19, FLT-01..30, PAY-01..04, GEN-01, GEN-05..08, GEN-11..13 |
+| Karim Mahmoud | 16009517 | Hotels and rooms (profile, availability, search); hotel reservations (holds, cancellation and refunds); reviews and ratings | HTL-01..24 |
+| Mina Andrawes | 16003514 | Itineraries (days, activities, budgets with currency conversion, public search, cloning, hotel and flight search); blog and community (posts, comments, likes, search, author pages); content reports; whole-repository review fixes | ITN-01..26, BLG-01..12, GEN-09, GEN-10 |
+| Hamza Amin | 16008885 | _to be filled in_ | |
+
 ## Repository layout
 
 ```
