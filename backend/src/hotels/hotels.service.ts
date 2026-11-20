@@ -4,7 +4,9 @@ import { FilterQuery, Model, Types } from 'mongoose';
 import { Hotel, Room, RoomNight } from './schemas/hotel.schemas';
 import { CreateHotelDto, HotelPoliciesDto, UpdateHotelDto } from './hotels.dto';
 import { HotelSearchDto, HotelSortBy, OptionalStayQueryDto, StayQueryDto } from './search.dto';
-import { bad, ParsedStay, parseStay, round2 } from './stay';
+import { bad, ParsedStay, parseDay, parseStay, round2 } from './stay';
+import { HotelBooking } from '../hotel-bookings/schemas/hotel-booking.schemas';
+import { ReservationsQueryDto } from '../hotel-bookings/hotel-bookings.dto';
 import { AuthUser } from '../common/decorators';
 import { Role } from '../common/enums';
 import { assertOwnsProvider } from '../common/guards/roles.guard';
@@ -34,9 +36,12 @@ export class HotelsService {
     @InjectModel(Hotel.name) private readonly hotels: Model<Hotel>,
     @InjectModel(Room.name) private readonly rooms: Model<Room>,
     @InjectModel(RoomNight.name) private readonly nights: Model<RoomNight>,
+    @InjectModel(HotelBooking.name) private readonly bookings: Model<HotelBooking>,
     private readonly reference: ReferenceService,
     private readonly audit: AuditService,
   ) {}
+
+  // ======================= profile, photos, policies (HTL-01, 02, 09, 10) =======================
 
   /** Checks the city exists and returns the denormalised place fields stored on the hotel. */
   private async resolvePlace(cityId: string) {
@@ -131,6 +136,8 @@ export class HotelsService {
     deleteImage(image.url);
     return updated;
   }
+
+  // ======================= search and free rooms (HTL-11, 12, 15) =======================
 
   /**
    * Active rooms that are free on EVERY night of the stay, grouped by hotel id.
@@ -277,5 +284,58 @@ export class HotelsService {
       total: items.length,
       totalPages: Math.ceil(items.length / limit),
     };
+  }
+
+  // ======================= moderator's reservation list (HTL-22) =======================
+
+  /** HTL-22: reservations of ONE hotel (moderator of that hotel, or admin). */
+  async reservations(user: AuthUser, hotelId: string, q: ReservationsQueryDto) {
+    assertOwnsProvider(user, hotelId);
+    if (!(await this.hotels.exists({ _id: hotelId }))) throw new NotFoundException('Hotel not found');
+
+    const filter: FilterQuery<HotelBooking> = { hotelId: new Types.ObjectId(hotelId) };
+    if (q.status) filter.status = q.status;
+    if (q.from || q.to) {
+      const range: Record<string, Date> = {};
+      if (q.from) range.$gte = parseDay(q.from, 'from');
+      if (q.to) range.$lte = parseDay(q.to, 'to');
+      if (range.$gte && range.$lte && range.$gte > range.$lte) bad(['from cannot be after to']);
+      filter.checkIn = range;
+    }
+
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 10;
+    const [rows, total] = await Promise.all([
+      this.bookings
+        .find(filter, 'userId reference rooms checkIn checkOut nights status totalPrice currency createdAt')
+        .populate('userId', 'name firstName lastName email') // only these fields, never the password
+        .sort({ checkIn: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      this.bookings.countDocuments(filter),
+    ]);
+
+    const items = rows.map((b) => {
+      const u = b.userId as unknown as { _id: Types.ObjectId; name?: string; firstName?: string; lastName?: string; email?: string } | null;
+      return {
+        bookingId: b._id,
+        reference: b.reference,
+        guest: u && {
+          id: u._id,
+          name: u.name ?? [u.firstName, u.lastName].filter(Boolean).join(' '),
+          email: u.email,
+        },
+        rooms: b.rooms.map((r) => ({ roomNumber: r.roomNumber, roomType: r.roomType, adults: r.adults, children: r.childAges?.length ?? 0 })),
+        checkIn: b.checkIn,
+        checkOut: b.checkOut,
+        nights: b.nights,
+        status: b.status,
+        totalPrice: b.totalPrice,
+        currency: b.currency,
+        createdAt: (b as unknown as { createdAt?: Date }).createdAt,
+      };
+    });
+    return { items, page, limit, total, totalPages: Math.ceil(total / limit) };
   }
 }

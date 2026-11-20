@@ -14,7 +14,7 @@ import { HotelsService } from './hotels.service';
 import { AddRangeDto, CalendarQueryDto, ChangeAvailabilityDto, CreateRoomDto, UpdateRoomDto } from './rooms.dto';
 import { RoomsService } from './rooms.service';
 import { HotelSearchDto, OptionalStayQueryDto, StayQueryDto } from './search.dto';
-
+import { ReservationsQueryDto } from '../hotel-bookings/hotel-bookings.dto';
 /**
  * 
  * HOTELS - owner: Karim
@@ -159,12 +159,12 @@ export class HotelsController {
     return this.rooms.calendar(u, id, q);
   }
 
-  @Get(':id/reservations')
+    @Get(':id/reservations')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR, Role.ADMIN)
-  @ApiOperation({ summary: 'HTL-22 Reservations for my hotel [TODO]' })
-  reservations(@Param('id', ParseObjectIdPipe) _id: string, @Query() _q: Record<string, unknown>) {
-    return todo('HTL-22');
+  @ApiOperation({ summary: 'HTL-22 Reservations of my hotel (guest, dates, status), filter by status or check-in range' })
+  reservations(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Query() q: ReservationsQueryDto) {
+    return this.service.reservations(u, id, q);
   }
 
   @Public()

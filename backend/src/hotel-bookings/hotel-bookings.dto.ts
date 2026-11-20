@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsEnum,
   IsInt,
   IsMongoId,
   IsOptional,
@@ -12,6 +13,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { BookingStatus } from '../common/enums';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MSG = 'must be a date in YYYY-MM-DD format';
@@ -42,4 +44,50 @@ export class CreateHotelBookingDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10)
   @ValidateNested({ each: true }) @Type(() => RoomGuestsDto)
   rooms!: RoomGuestsDto[];
+}
+
+export enum BookingGroup {
+  UPCOMING = 'UPCOMING',
+  PAST = 'PAST',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum HotelBookingSort {
+  CREATED = 'createdAt',
+  CHECK_IN = 'checkIn',
+  TOTAL = 'totalPrice',
+}
+
+class PageQueryDto {
+  @ApiPropertyOptional({ example: 1, default: 1 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ example: 10, default: 10 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50)
+  limit?: number;
+}
+
+/** HTL-20 */
+export class MyHotelBookingsQueryDto extends PageQueryDto {
+  @ApiPropertyOptional({ enum: BookingGroup, description: 'Leave empty for all reservations' })
+  @IsOptional() @IsEnum(BookingGroup) group?: BookingGroup;
+
+  @ApiPropertyOptional({ enum: HotelBookingSort, default: HotelBookingSort.CREATED })
+  @IsOptional() @IsEnum(HotelBookingSort) sortBy?: HotelBookingSort;
+
+  @ApiPropertyOptional({ enum: ['asc', 'desc'], default: 'desc' })
+  @IsOptional() @IsEnum(['asc', 'desc']) order?: 'asc' | 'desc';
+}
+
+/** HTL-22: moderator's list for one hotel. */
+export class ReservationsQueryDto extends PageQueryDto {
+  @ApiPropertyOptional({ enum: BookingStatus })
+  @IsOptional() @IsEnum(BookingStatus) status?: BookingStatus;
+
+  @ApiPropertyOptional({ example: '2026-12-01', description: 'Check-in on or after this day' })
+  @IsOptional() @Matches(DAY_RE, { message: `from ${DAY_MSG}` }) from?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31', description: 'Check-in on or before this day' })
+  @IsOptional() @Matches(DAY_RE, { message: `to ${DAY_MSG}` }) to?: string;
 }
