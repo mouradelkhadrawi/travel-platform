@@ -78,3 +78,27 @@ booking snapshots updated, confirmed passengers notified), the moderator's booki
 per flight with seats remaining and a CSV export (with CSV-injection protection), and a
 downloadable PDF e-ticket for confirmed bookings. 19 new end-to-end checks (119 total).
 ================================================
+
+================================================
+Date: 2026-11-20
+Student: Mina Andrawes
+Tool: Claude Code (Anthropic)
+Related Requirement: ITN-01, ITN-03, ITN-05, ITN-07, ITN-08, ITN-09, ITN-10, ITN-12, ITN-14, ITN-16,
+ITN-18, ITN-20, ITN-21, ITN-25, ITN-26, BLG-01..BLG-10, BLG-12, GEN-08, GEN-09
+
+Prompt:
+Gave Claude the project description, my requirement list and the team conventions prompt from
+Mourad, and asked it to implement all itinerary, blog and user-report endpoints on top of the
+existing stubs and schemas, following the team's patterns (assertOwner, DTO validation,
+paginate, uploads helpers, ExchangeRatesService, FlightsService/HotelsService reuse).
+
+How the output was used:
+Added ItinerariesService + DTOs (CRUD, days with computed dates and renumbering, city groups,
+activities + images, budgets, transport costs, budget summary converted to the preferred
+currency with rate date / stale flag, public search + read-only view, clone with new ids and
+attribution, hotel search per city group and flight search from the first day's city) and
+BlogService + DTOs (posts, drafts, tags, images, comments, likes with a unique index, search
+ordered by interaction score, author page, reports). Hidden content and deactivated authors are
+excluded from public views. Reviewed the code and checked it with 123 end-to-end requests
+against a local test database (all requirement checks passed).
+================================================
