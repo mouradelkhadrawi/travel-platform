@@ -5,13 +5,14 @@ import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
 import { todo } from '../common/utils/todo';
 import { PaymentsModule } from '../payments/payments.module';
-import { CreateHotelBookingDto } from './hotel-bookings.dto';
+import { CreateHotelBookingDto, MyHotelBookingsQueryDto } from './hotel-bookings.dto';
 import { HotelBookingsService } from './hotel-bookings.service';
 
 /**
  * HOTEL BOOKINGS - owner: Karim
  * HTL-16/18: HotelBookingsService.create() holds all rooms in one transaction (RoomNight HELD, unique {roomId,date}).
  * Payments (PaymentsModule) confirm the booking: HELD -> BOOKED. Expiry: HotelBookingsService.expireHolds() (cron).
+ * HTL-20/21: my reservations, details, cancellation preview and cancellation with refund per the hotel tiers.
  */
 @ApiTags('Hotel bookings')
 @ApiCookieAuth()
@@ -28,23 +29,30 @@ export class HotelBookingsController {
 
   @Get('hotel-bookings')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'HTL-20 My reservations (Upcoming / Past / Cancelled) [TODO]' })
-  list(@Query() _q: Record<string, unknown>) {
-    return todo('HTL-20');
+  @ApiOperation({ summary: 'HTL-20 My reservations (group = UPCOMING / PAST / CANCELLED)' })
+  list(@CurrentUser() u: AuthUser, @Query() q: MyHotelBookingsQueryDto) {
+    return this.service.listMine(u, q);
   }
 
   @Get('hotel-bookings/:id')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'HTL-20 Booking details (owner only) [TODO]' })
-  get(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('HTL-20');
+  @ApiOperation({ summary: 'HTL-20 Reservation details (owner only)' })
+  get(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.getOne(u, id);
+  }
+
+  @Get('hotel-bookings/:id/cancellation-preview')
+  @Roles(Role.USER)
+  @ApiOperation({ summary: 'HTL-21 Refund the user would get if they cancelled now' })
+  cancellationPreview(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.cancellationPreview(u, id);
   }
 
   @Post('hotel-bookings/:id/cancel')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'HTL-21 Cancel whole reservation before check-in, refund per tiers [TODO]' })
-  cancel(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('HTL-21');
+  @ApiOperation({ summary: 'HTL-21 Cancel the whole reservation before check-in, refund per the hotel tiers' })
+  cancel(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.cancel(u, id);
   }
 
   @Post('hotel-bookings/:id/review')

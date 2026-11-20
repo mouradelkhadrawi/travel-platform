@@ -2,14 +2,16 @@ import { ConflictException, Injectable, Logger, NotFoundException } from '@nestj
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { Connection, Model, Types } from 'mongoose';
+import { Connection, FilterQuery, Model, Types } from 'mongoose';
 import { HotelBooking, HotelBookingDocument } from './schemas/hotel-booking.schemas';
-import { CreateHotelBookingDto } from './hotel-bookings.dto';
+import { BookingGroup, CreateHotelBookingDto, MyHotelBookingsQueryDto } from './hotel-bookings.dto';
 import { Hotel, Room, RoomNight } from '../hotels/schemas/hotel.schemas';
 import { bad, parseStay, round2 } from '../hotels/stay';
 import { AuthUser } from '../common/decorators';
 import { BookingStatus } from '../common/enums';
+import { assertOwner } from '../common/guards/roles.guard';
 import { referenceCode } from '../common/utils/reference-code';
+import { daysUntil, money, refundPercentFor, Tier } from '../common/utils/refund';
 import { NotificationsService } from '../notifications/notifications.module';
 import { PaymentsService } from '../payments/payments.service';
 
@@ -29,6 +31,8 @@ export class HotelBookingsService {
     private readonly notifications: NotificationsService,
     private readonly payments: PaymentsService,
   ) {}
+
+  // ======================= reservation hold (HTL-16, HTL-18) =======================
 
   /**
    * HTL-16 + HTL-18: "proceed to payment" = validate, then hold ALL selected rooms together for
@@ -189,5 +193,115 @@ export class HotelBookingsService {
       n++;
     }
     if (n) this.logger.log(`Expired ${n} hotel hold(s)`);
+  }
+
+  // ======================= reading (HTL-20) =======================
+
+  /** HTL-20: grouped Upcoming / Past / Cancelled. A stay counts as "upcoming" until its check-out day has passed. */
+  async listMine(user: AuthUser, q: MyHotelBookingsQueryDto) {
+    const now = new Date();
+    const filter: FilterQuery<HotelBooking> = { userId: new Types.ObjectId(user.id) };
+    if (q.group === BookingGroup.UPCOMING) {
+      Object.assign(filter, { status: { $in: [BookingStatus.CONFIRMED, BookingStatus.PENDING_PAYMENT] }, checkOut: { $gt: now } });
+    }
+    if (q.group === BookingGroup.PAST) {
+      Object.assign(filter, { $or: [{ status: BookingStatus.COMPLETED }, { status: BookingStatus.CONFIRMED, checkOut: { $lte: now } }] });
+    }
+    if (q.group === BookingGroup.CANCELLED) filter.status = BookingStatus.CANCELLED;
+
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 10;
+    const sortBy = q.sortBy ?? 'createdAt';
+    const dir = (q.order ?? 'desc') === 'asc' ? 1 : -1;
+    const [items, total] = await Promise.all([
+      this.bookings
+        .find(filter, 'reference hotelId hotelName rooms checkIn checkOut nights totalPrice currency status holdExpiresAt createdAt')
+        .sort({ [sortBy]: dir, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      this.bookings.countDocuments(filter),
+    ]);
+    return { items, page, limit, total, totalPages: Math.ceil(total / limit) };
+  }
+
+  /** HTL-20: full details, owner only. */
+  async getOne(user: AuthUser, id: string) {
+    const b = await this.bookings.findById(id).lean();
+    if (!b) throw new NotFoundException('Reservation not found');
+    assertOwner(user, b.userId, false);
+    return { ...b, canCancel: b.status === BookingStatus.CONFIRMED && b.checkIn > new Date() };
+  }
+
+  // ======================= cancellation (HTL-21) =======================
+
+  /** Refund % from the hotel's tiers as they were when the user booked (PAY-02 snapshot). */
+  private refundTerms(b: Pick<HotelBooking, 'policySnapshot' | 'checkIn' | 'totalPrice'>) {
+    const raw = (b.policySnapshot?.cancellationTiers as Tier[] | undefined) ?? [];
+    const tiers = raw.map((t) => ({ minDaysBefore: t.minDaysBefore, refundPercent: t.refundPercent }));
+    const days = daysUntil(b.checkIn);
+    const { percent, tier } = refundPercentFor(tiers, days);
+    return { percent, amount: money((b.totalPrice * percent) / 100), daysRemaining: days, tierApplied: tier ?? null, tiers };
+  }
+
+  private async ownConfirmedUpcoming(user: AuthUser, id: string): Promise<HotelBookingDocument> {
+    const b = await this.bookings.findById(id);
+    if (!b) throw new NotFoundException('Reservation not found');
+    assertOwner(user, b.userId, false);
+    if (b.status !== BookingStatus.CONFIRMED) throw new ConflictException('Only confirmed reservations can be cancelled');
+    if (b.checkIn <= new Date()) throw new ConflictException('Cancellation is only possible before the check-in date');
+    return b;
+  }
+
+  /** HTL-21: show the refund before the user confirms. */
+  async cancellationPreview(user: AuthUser, id: string) {
+    const b = await this.ownConfirmedUpcoming(user, id);
+    const t = this.refundTerms(b);
+    return {
+      reference: b.reference,
+      totalPaid: b.totalPrice,
+      currency: b.currency,
+      refundPercent: t.percent,
+      refundAmount: t.amount,
+      daysBeforeCheckIn: t.daysRemaining,
+      tierApplied: t.tierApplied,
+    };
+  }
+
+  /**
+   * HTL-21: cancel the WHOLE reservation. The status change is atomic (CONFIRMED -> CANCELLED), so a double
+   * click can never refund twice. All its nights are released, then the refund is created (PAY-03).
+   */
+  async cancel(user: AuthUser, id: string) {
+    const b = await this.ownConfirmedUpcoming(user, id);
+    const t = this.refundTerms(b);
+    const cancelled = await this.bookings.findOneAndUpdate(
+      { _id: b._id, userId: b.userId, status: BookingStatus.CONFIRMED, checkIn: { $gt: new Date() } },
+      { status: BookingStatus.CANCELLED, cancelledAt: new Date() },
+      { new: true },
+    );
+    if (!cancelled) throw new ConflictException('The reservation was already cancelled or can no longer be cancelled');
+
+    await this.nights.deleteMany({ bookingId: cancelled._id, kind: 'BOOKED' }); // all rooms are free again
+    const refund = await this.payments.refund({
+      bookingType: 'hotel',
+      bookingId: cancelled._id,
+      percent: t.percent,
+      reason: 'USER_CANCELLATION',
+      policyApplied: { daysBeforeCheckIn: t.daysRemaining, tierApplied: t.tierApplied, tiers: t.tiers },
+    });
+    if (refund) {
+      cancelled.refundId = refund._id;
+      await cancelled.save();
+    }
+    await this.notifications.notify(cancelled.userId, {
+      type: 'BOOKING_CANCELLED',
+      title: `Reservation ${cancelled.reference} cancelled`,
+      message: refund
+        ? `Refund: ${refund.amount} ${cancelled.currency} (${t.percent}%) - ${refund.status.toLowerCase()}`
+        : 'No refund applies under the hotel policy.',
+      link: `/bookings/hotels/${cancelled.id}`,
+    });
+    return { booking: cancelled, refund };
   }
 }
