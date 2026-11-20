@@ -195,6 +195,16 @@ export class HotelBookingsService {
     if (n) this.logger.log(`Expired ${n} hotel hold(s)`);
   }
 
+  /** GEN-11 / HTL-23: CONFIRMED -> COMPLETED once the check-out date has passed. */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async completePastStays() {
+    const r = await this.bookings.updateMany(
+      { status: BookingStatus.CONFIRMED, checkOut: { $lte: new Date() } },
+      { status: BookingStatus.COMPLETED },
+    );
+    if (r.modifiedCount) this.logger.log(`${r.modifiedCount} hotel reservation(s) completed`);
+  }
+
   // ======================= reading (HTL-20) =======================
 
   /** HTL-20: grouped Upcoming / Past / Cancelled. A stay counts as "upcoming" until its check-out day has passed. */
