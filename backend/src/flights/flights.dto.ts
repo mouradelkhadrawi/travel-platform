@@ -63,3 +63,41 @@ export class FlightSearchDto extends PaginationQueryDto {
   @IsIn(['price', 'durationMinutes', 'departureTime'])
   declare sortBy?: string;
 }
+
+/** FLT-05: everything optional; airports only while the flight has no bookings. */
+export class UpdateFlightDto {
+  @ApiPropertyOptional({ example: 'CAI' }) @IsOptional() @Matches(IATA) originAirport?: string;
+  @ApiPropertyOptional({ example: 'DXB' }) @IsOptional() @Matches(IATA) destinationAirport?: string;
+  @ApiPropertyOptional({ example: '2026-12-20T16:00', description: 'LOCAL time at the departure airport' })
+  @IsOptional()
+  @Matches(LOCAL_DT, { message: 'departureLocal must be YYYY-MM-DDTHH:mm' })
+  departureLocal?: string;
+  @ApiPropertyOptional({ example: '2026-12-20T21:15', description: 'LOCAL time at the arrival airport' })
+  @IsOptional()
+  @Matches(LOCAL_DT, { message: 'arrivalLocal must be YYYY-MM-DDTHH:mm' })
+  arrivalLocal?: string;
+}
+
+/** FLT-04/05: price and seat count of one cabin. */
+export class UpdateCabinDto {
+  @ApiPropertyOptional({ example: 260, description: 'new fare (> 0); existing bookings keep their price' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  price?: number;
+
+  @ApiPropertyOptional({ example: 160, description: 'new total seats; cannot go below booked + held' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  totalSeats?: number;
+}
+
+/** FLT-29 */
+export class FlightBookingsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: ['CONFIRMED', 'CANCELLED'] })
+  @IsOptional()
+  @IsIn(['CONFIRMED', 'CANCELLED'])
+  status?: 'CONFIRMED' | 'CANCELLED';
+}

@@ -285,6 +285,50 @@ ok((await bookingOf(W2.b._id)).status === 'PENDING_PAYMENT', 'unrelated webhook 
 r = await W2.c.call('GET', `/payments/${pay2.paymentId}`);
 ok(r.j.status === 'SUCCEEDED' && (await bookingOf(W2.b._id)).status === 'CONFIRMED', 'PAY-01 GET /payments/:id verifies with Stripe and confirms');
 
+// ================= FLT-23 e-ticket, FLT-29 bookings per flight, FLT-05 edits =================
+let raw = await fetch(B + `/flight-bookings/${W2.b._id}/e-ticket`, { headers: { cookie: Object.entries(W2.c.jar).map(([k, v]) => `${k}=${v}`).join('; ') } });
+const pdfBuf = Buffer.from(await raw.arrayBuffer());
+ok(raw.status === 200 && raw.headers.get('content-type') === 'application/pdf' && pdfBuf.subarray(0, 4).toString() === '%PDF' && pdfBuf.length > 1000, 'FLT-23 e-ticket PDF downloads', `${raw.status} ${raw.headers.get('content-type')} ${pdfBuf.length}`);
+ok((await W3.c.call('GET', `/flight-bookings/${W2.b._id}/e-ticket`)).s === 403, "FLT-23 can't download someone else's e-ticket");
+ok((await W4.c.call('GET', `/flight-bookings/${W4.b._id}/e-ticket`)).s === 409, 'FLT-23 no e-ticket before payment');
+ok((await W2.c.call('GET', '/notifications')).j.items.some((n) => n.type === 'BOOKING_CONFIRMED' && /NP101 CAI->DXB/.test(n.message)), 'FLT-23 confirmation notification includes booking details');
+
+r = await mod.call('GET', `/flights/${flight._id}/bookings`);
+const rowW2 = r.j.items?.find((x) => x.reference === W2.b.reference);
+const rowW1 = r.j.items?.find((x) => x.reference === W1.b.reference);
+ok(r.s === 200 && rowW2?.status === 'CONFIRMED' && rowW2.passengers[0].fullName && rowW1?.status === 'CANCELLED' && r.j.seatsRemaining.length === 2, 'FLT-29 bookings per flight with status + seats remaining', JSON.stringify(r.j).slice(0, 300));
+ok((await mod.call('GET', `/flights/${flight._id}/bookings?status=CANCELLED`)).j.items.every((x) => x.status === 'CANCELLED'), 'FLT-29 filter by status');
+ok((await W2.c.call('GET', `/flights/${flight._id}/bookings`)).s === 403, 'FLT-29 passengers cannot see the passenger list');
+raw = await fetch(B + `/flights/${flight._id}/passengers/export`, { headers: { cookie: Object.entries(mod.jar).map(([k, v]) => `${k}=${v}`).join('; ') } });
+const csv = await raw.text();
+ok(raw.status === 200 && /text\/csv/.test(raw.headers.get('content-type')) && /attachment; filename="NP101-/.test(raw.headers.get('content-disposition')) && csv.startsWith('"Reference","Status"') && csv.includes(W2.b.reference), 'FLT-29 CSV export', csv.slice(0, 200));
+
+// FLT-05 cabin edits
+const econ = (await guest.call('GET', `/flights/${flight._id}`)).j.cabins.find((c) => c.cabinClass === 'ECONOMY');
+const paidBefore = (await bookingOf(W2.b._id)).totalPrice;
+r = await mod.call('PATCH', `/flights/${flight._id}/cabins/${econ._id}`, { price: 250 });
+ok(r.s === 200 && r.j.cabins.find((c) => c.cabinClass === 'ECONOMY').price === 250 && (await bookingOf(W2.b._id)).totalPrice === paidBefore, 'FLT-05 price change does not affect existing bookings');
+const taken = econ.totalSeats - econ.seatsRemaining;
+r = await mod.call('PATCH', `/flights/${flight._id}/cabins/${econ._id}`, { totalSeats: taken - 1 });
+ok(r.s === 409 && /already booked or held/.test(r.j.message), 'FLT-05 cannot reduce seats below booked + held', JSON.stringify(r.j));
+r = await mod.call('PATCH', `/flights/${flight._id}/cabins/${econ._id}`, { totalSeats: econ.totalSeats + 5 });
+const econAfter = r.j.cabins.find((c) => c.cabinClass === 'ECONOMY');
+ok(econAfter.totalSeats === econ.totalSeats + 5 && econAfter.seatsRemaining === econ.seatsRemaining + 5, 'FLT-05 adding seats increases availability');
+ok((await mod.call('PATCH', `/flights/${flight._id}/cabins/${econ._id}`, { totalSeats: taken })).s === 200, 'FLT-05 reducing exactly to booked + held is allowed');
+
+// FLT-05 schedule edits
+r = await mod.call('PATCH', `/flights/${flight._id}`, { destinationAirport: 'JED' });
+ok(r.s === 409, 'FLT-05 airports locked once the flight has bookings', JSON.stringify(r.j));
+ok((await mod.call('PATCH', `/flights/${flight._id}`, { arrivalLocal: D('12-20T15:00') })).s === 400, 'FLT-05 new times re-validated in UTC');
+r = await mod.call('PATCH', `/flights/${flight._id}`, { departureLocal: D('12-20T15:30'), arrivalLocal: D('12-20T20:45') });
+ok(r.s === 200 && r.j.departureLocal === `${nextYear}-12-20T15:30:00+02:00` && r.j.durationMinutes === 195, 'FLT-05 times changed (local -> UTC)', JSON.stringify(r.j).slice(0, 200));
+ok((await bookingOf(W2.b._id)).segments[0].departureTime.toISOString() === `${nextYear}-12-20T13:30:00.000Z`, 'FLT-05 booking times follow the new schedule');
+ok((await W2.c.call('GET', '/notifications')).j.items.some((n) => n.type === 'FLIGHT_SCHEDULE_CHANGED'), 'FLT-05 confirmed passengers notified of time change');
+ok((await W2.c.call('PATCH', `/flights/${flight._id}`, { departureLocal: D('12-20T16:00') })).s === 403, 'FLT-05 only the airline moderator can edit');
+const other = (await mod.call('POST', '/flights', { ...flightBody, flightNumber: 'NP900', departureLocal: D('12-22T10:00'), arrivalLocal: D('12-22T15:00') })).j;
+r = await mod.call('PATCH', `/flights/${other._id}`, { destinationAirport: 'LHR', arrivalLocal: D('12-22T14:00') });
+ok(r.s === 200 && r.j.destinationAirport === 'LHR', 'FLT-05 airports editable while there are no bookings', JSON.stringify(r.j).slice(0, 200));
+
 // paid after the hold expired -> automatic full refund
 await W3.c.call('POST', `/bookings/flight/${W3.b._id}/accept-policies`);
 const pay3 = (await W3.c.call('POST', '/payments', { bookingType: 'flight', bookingId: W3.b._id })).j;
@@ -307,7 +351,7 @@ ok((await guest.call('GET', `/flights/search?from=CAI&to=DXB&departDate=${D('12-
 ok((await mod.call('POST', `/flights/${flight._id}/cancel`)).s === 409, 'cannot cancel a flight twice');
 
 ok((await guest.call('GET', '/flights/not-an-id')).s === 400, 'malformed id -> 400');
-ok((await users[0].call('POST', '/posts', {})).s === 501, 'unimplemented endpoint -> 501');
+ok((await users[0].call('POST', '/posts', {})).s === 400, 'GEN-02 empty post body rejected with validation errors');
 
 await db.close();
 console.log(`\n${pass} passed, ${fail} failed`);

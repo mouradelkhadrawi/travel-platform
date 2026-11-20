@@ -17,7 +17,7 @@ import { Flight } from '../flights/schemas/flight.schema';
 import { Hotel } from '../hotels/schemas/hotel.schemas';
 import { FlightBooking } from '../flight-bookings/schemas/flight-booking.schema';
 import { HotelBooking, Review } from '../hotel-bookings/schemas/hotel-booking.schemas';
-import { Comment, Post, Report } from '../blog/schemas/blog.schemas';
+import { Comment, Like, Post, Report } from '../blog/schemas/blog.schemas';
 import { Itinerary } from '../itineraries/schemas/itinerary.schemas';
 import { AuditService } from '../audit/audit.module';
 import { NotificationsService } from '../notifications/notifications.module';
@@ -25,6 +25,8 @@ import { AuthUser } from '../common/decorators';
 import { AccountStatus, BookingStatus, ProviderType, ReportStatus, Role } from '../common/enums';
 import { hashPassword } from '../auth/password.util';
 import { paginate } from '../common/utils/paginate';
+import { deleteImage } from '../common/uploads';
+import { ReviewsService } from '../hotel-bookings/reviews.service';
 import {
   AccountsQueryDto,
   AdminBookingsQueryDto,
@@ -47,6 +49,7 @@ export class AdminService implements OnApplicationBootstrap {
     @InjectModel(Report.name) private readonly reportModel: Model<Report>,
     @InjectModel(Post.name) private readonly postModel: Model<Post>,
     @InjectModel(Comment.name) private readonly commentModel: Model<Comment>,
+    @InjectModel(Like.name) private readonly likeModel: Model<Like>,
     @InjectModel(Review.name) private readonly reviewModel: Model<Review>,
     @InjectModel(Itinerary.name) private readonly itineraryModel: Model<Itinerary>,
     private readonly users: UsersService,
@@ -54,6 +57,7 @@ export class AdminService implements OnApplicationBootstrap {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
+    private readonly reviews: ReviewsService,
   ) {}
 
   /** Spec 6.1: admins are SEEDED, never self-registered. Runs on every start; only creates if missing. */
@@ -270,32 +274,52 @@ export class AdminService implements OnApplicationBootstrap {
     return { success: true };
   }
 
-  private async hideContent(type: string, id: Types.ObjectId) {
+  /** GEN-10: hide or un-hide any post, comment, review or itinerary directly (without a report). */
+  async setContentHidden(admin: AuthUser, type: string, id: string, hidden: boolean, ip?: string) {
+    await this.hideContent(type, new Types.ObjectId(id), hidden);
+    await this.audit.log({ actor: admin, action: hidden ? 'CONTENT_HIDDEN' : 'CONTENT_UNHIDDEN', targetType: type, targetId: id, ip });
+    return { success: true, type, id, hidden };
+  }
+
+  private async hideContent(type: string, id: Types.ObjectId, hidden = true) {
     const res =
       type === 'post'
-        ? await this.postModel.updateOne({ _id: id }, { hidden: true })
+        ? await this.postModel.updateOne({ _id: id }, { hidden })
         : type === 'comment'
-          ? await this.commentModel.updateOne({ _id: id }, { hidden: true })
+          ? await this.commentModel.updateOne({ _id: id }, { hidden })
           : type === 'review'
-            ? await this.reviewModel.updateOne({ _id: id }, { hidden: true })
+            ? await this.reviewModel.updateOne({ _id: id }, { hidden })
             : type === 'itinerary'
-              ? await this.itineraryModel.updateOne({ _id: id }, { hidden: true })
+              ? await this.itineraryModel.updateOne({ _id: id }, { hidden })
               : null;
-    if (!res?.matchedCount) throw new NotFoundException('Reported content no longer exists');
+    if (res === null) throw new BadRequestException('type must be one of post, comment, review, itinerary');
+    if (!res.matchedCount) throw new NotFoundException('Content not found');
+    // HTL-23: hidden reviews do not count towards the hotel's average rating
+    if (type === 'review') {
+      const review = await this.reviewModel.findById(id, 'hotelId').lean();
+      if (review) await this.reviews.recomputeRating(review.hotelId);
+    }
   }
 
   private async deleteContentInternal(type: string, id: string) {
     let deleted = false;
     if (type === 'post') {
-      deleted = !!(await this.postModel.findByIdAndDelete(id));
-      await this.commentModel.deleteMany({ postId: id });
+      const post = await this.postModel.findByIdAndDelete(id);
+      deleted = !!post;
+      if (post) {
+        // a deleted post takes its comments, likes and image files with it
+        await Promise.all([this.commentModel.deleteMany({ postId: post._id }), this.likeModel.deleteMany({ postId: post._id })]);
+        post.images?.forEach((i) => deleteImage(i.url));
+      }
     } else if (type === 'comment') {
       const c = await this.commentModel.findByIdAndDelete(id);
-      if (c) await this.postModel.updateOne({ _id: c.postId }, { $inc: { commentCount: -1 } });
+      // BLG-09: interactionScore = likes + comments, so it drops together with commentCount
+      if (c) await this.postModel.updateOne({ _id: c.postId }, { $inc: { commentCount: -1, interactionScore: -1 } });
       deleted = !!c;
     } else if (type === 'review') {
-      deleted = !!(await this.reviewModel.findByIdAndDelete(id));
-      // TODO(HTL-23): recompute hotel averageRating / ratingCount
+      const review = await this.reviewModel.findByIdAndDelete(id);
+      deleted = !!review;
+      if (review) await this.reviews.recomputeRating(review.hotelId); // HTL-23
     } else if (type === 'itinerary') {
       deleted = !!(await this.itineraryModel.findByIdAndDelete(id));
     } else {

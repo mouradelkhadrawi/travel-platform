@@ -267,10 +267,16 @@ export class PaymentsService {
       await this.rooms.updateMany({ _id: { $in: roomIds } }, { everReserved: true });
     }
 
+    const details =
+      type === 'flight'
+        ? ((booking as unknown as FlightBooking).segments ?? [])
+            .map((s) => `${s.flightNumber} ${s.originAirport}->${s.destinationAirport} ${s.departureTime.toISOString().slice(0, 10)}`)
+            .join(', ')
+        : `${(booking as unknown as HotelBooking).hotelName ?? 'Hotel'}, ${(booking as unknown as HotelBooking).nights ?? ''} night(s)`;
     await this.notifications.notify(booking.userId, {
       type: 'BOOKING_CONFIRMED',
       title: `Booking ${booking.reference} confirmed`,
-      message: `Payment of ${payment.amount} ${payment.currency} received.`,
+      message: `${details}. Paid ${payment.amount} ${payment.currency}.${type === 'flight' ? ' Your e-ticket is ready to download.' : ''}`,
       link: `/bookings/${type === 'flight' ? 'flights' : 'hotels'}/${booking._id}`,
     });
   }

@@ -1,136 +1,146 @@
-import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Public, Roles } from '../common/decorators';
+import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators';
 import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
-import { todo } from '../common/utils/todo';
+import { IMAGE_UPLOAD_BODY, IMAGE_UPLOAD_OPTIONS } from '../common/uploads';
+import { BlogService } from './blog.service';
+import { PaginationQueryDto } from '../common/dto/pagination.dto';
+import { CommentDto, CreatePostDto, CreateReportDto, MyPostsQueryDto, PostsQueryDto, UpdatePostDto } from './blog.dto';
 
 /**
- * BLOG & COMMUNITY - owner: ______
- * - Like: insert Like doc; duplicate key (11000) => already liked (409). Then $inc likeCount + interactionScore.
- * - Public lists: status PUBLISHED, hidden false, author not DEACTIVATED (ACC-12). Authors see drafts via /posts/mine.
- * - Limits: comments 1-500 chars, max 5 tags x 30 chars, max 5 images (GEN-08 - see common/uploads.ts).
- * - Search BLG-09: keyword in title, tags or author name; sort interactionScore desc, publishedAt desc.
- * - Deactivated authors' comments are shown as "Deleted user" (ACC-12).
- * - Reports (GEN-09): POST /reports { targetType, targetId, reason } - admin side already done in AdminModule.
- * Route order: 'mine' BEFORE ':id'.
+ * BLOG & COMMUNITY - owner: Mina
+ * Business logic lives in BlogService; this controller only maps routes -> service calls.
+ * - Like: Like doc with a UNIQUE { postId, userId } index; duplicate key (11000) => 409.
+ * - Public lists: PUBLISHED, hidden false, author not DEACTIVATED (ACC-12). Drafts via /posts/mine.
+ * - Reports (GEN-09): POST /reports - the admin side is in AdminModule.
+ * Route order: 'posts/mine' BEFORE 'posts/:id'.
  */
 @ApiTags('Blog')
 @ApiCookieAuth()
 @Controller()
 export class BlogController {
+  constructor(private readonly service: BlogService) {}
+
   @Post('posts')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-01 Create post (DRAFT or PUBLISHED) [TODO]' })
-  create(@Body() _d: Record<string, unknown>) {
-    return todo('BLG-01', 'generate unique slug');
+  @ApiOperation({ summary: 'BLG-01/08 Create post (title + body required, up to 5 tags, DRAFT or PUBLISHED)' })
+  create(@CurrentUser() u: AuthUser, @Body() dto: CreatePostDto) {
+    return this.service.create(u, dto);
   }
 
   @Public()
   @Get('posts')
-  @ApiOperation({ summary: 'BLG-02/09 Published posts: search, tag filter, sort, paginate [TODO]' })
-  list(@Query() _q: Record<string, unknown>) {
-    return todo('BLG-02/09');
+  @ApiOperation({ summary: 'BLG-02/09 Published posts: search (title/tags/author), tag filter, paginated' })
+  list(@Query() q: PostsQueryDto) {
+    return this.service.list(q);
   }
 
   @Get('posts/mine')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-03 My posts incl. drafts [TODO]' })
-  mine(@Query() _q: Record<string, unknown>) {
-    return todo('BLG-03');
+  @ApiOperation({ summary: 'BLG-03 My posts incl. drafts (title, status, date, like & comment counts)' })
+  mine(@CurrentUser() u: AuthUser, @Query() q: MyPostsQueryDto) {
+    return this.service.mine(u, q);
   }
 
   @Public()
   @Get('posts/:id')
-  @ApiOperation({ summary: 'BLG-02 Post detail (drafts only for author) [TODO]' })
-  get(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('BLG-02');
+  @ApiOperation({ summary: 'BLG-02 Post page: title, author, date, body, tags, images, likes, comments (drafts only for author)' })
+  get(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() u?: AuthUser) {
+    return this.service.get(id, u);
   }
 
   @Patch('posts/:id')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-04/08 Edit own post / publish / tags [TODO]' })
-  update(@Param('id', ParseObjectIdPipe) _id: string, @Body() _d: Record<string, unknown>) {
-    return todo('BLG-04/08');
+  @ApiOperation({ summary: 'BLG-04/08 Edit own post / publish / tags' })
+  update(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: UpdatePostDto) {
+    return this.service.update(u, id, dto);
   }
 
   @Delete('posts/:id')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-04 Delete own post [TODO]' })
-  remove(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('BLG-04');
+  @ApiOperation({ summary: 'BLG-04 Delete own post (with its comments, likes and images)' })
+  remove(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.remove(u, id);
   }
 
   @Post('posts/:id/comments')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-05 Comment on a published post [TODO]' })
-  comment(@Param('id', ParseObjectIdPipe) _id: string, @Body() _d: Record<string, unknown>) {
-    return todo('BLG-05');
+  @ApiOperation({ summary: 'BLG-05 Comment on a published post (1-500 characters)' })
+  comment(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: CommentDto) {
+    return this.service.addComment(u, id, dto);
   }
 
   @Patch('comments/:id')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-07 Edit own comment [TODO]' })
-  editComment(@Param('id', ParseObjectIdPipe) _id: string, @Body() _d: Record<string, unknown>) {
-    return todo('BLG-07');
+  @ApiOperation({ summary: 'BLG-07 Edit own comment' })
+  editComment(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: CommentDto) {
+    return this.service.editComment(u, id, dto);
   }
 
   @Delete('comments/:id')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-07 Delete own comment [TODO]' })
-  deleteComment(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('BLG-07');
+  @ApiOperation({ summary: 'BLG-07 Delete own comment' })
+  deleteComment(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.deleteComment(u, id);
   }
 
   @Post('posts/:id/like')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-06 Like (once per user, DB-enforced) [TODO]' })
-  like(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('BLG-06');
+  @ApiOperation({ summary: 'BLG-06 Like (once per user, enforced by a unique DB index -> 409)' })
+  like(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.like(u, id);
   }
 
   @Delete('posts/:id/like')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-06 Unlike [TODO]' })
-  unlike(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('BLG-06');
+  @ApiOperation({ summary: 'BLG-06 Remove my like' })
+  unlike(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.service.unlike(u, id);
   }
 
   @Post('posts/:id/images')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-10/GEN-08 Upload post image [TODO]' })
-  image(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('BLG-10');
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(IMAGE_UPLOAD_BODY)
+  @UseInterceptors(FileInterceptor('file', IMAGE_UPLOAD_OPTIONS))
+  @ApiOperation({ summary: 'BLG-10/GEN-08 Upload post image (JPG/PNG <= 5 MB, max 5 per post)' })
+  image(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @UploadedFile() file: Express.Multer.File) {
+    return this.service.addImage(u, id, file);
   }
 
   @Delete('posts/:id/images/:imageId')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'BLG-10 Delete post image [TODO]' })
-  deleteImage(@Param('id', ParseObjectIdPipe) _id: string, @Param('imageId', ParseObjectIdPipe) _i: string) {
-    return todo('BLG-10');
+  @ApiOperation({ summary: 'BLG-10 Delete post image' })
+  deleteImage(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Param('imageId', ParseObjectIdPipe) imageId: string) {
+    return this.service.removeImage(u, id, imageId);
   }
 
   @Public()
   @Get('tags/:tag/posts')
-  @ApiOperation({ summary: 'BLG-08 Posts by tag [TODO]' })
-  byTag(@Param('tag') _tag: string, @Query() _q: Record<string, unknown>) {
-    return todo('BLG-08');
+  @ApiOperation({ summary: 'BLG-08 Published posts with this tag (clickable tags)' })
+  byTag(@Param('tag') tag: string, @Query() q: PostsQueryDto) {
+    return this.service.list(q, tag);
   }
 
   @Public()
   @Get('authors/:id')
-  @ApiOperation({ summary: 'BLG-12 Public author page (profile + published posts) [TODO]' })
-  author(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('BLG-12', 'never expose email/role/status');
+  @ApiOperation({ summary: 'BLG-12 Public author page: name, join date, published posts, public itineraries (paginated)' })
+  author(@Param('id', ParseObjectIdPipe) id: string, @Query() q: PaginationQueryDto) {
+    return this.service.author(id, q);
   }
 
   @Post('reports')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'GEN-09 Report a post, comment, review or itinerary with a reason (once per item) [TODO]' })
-  report(@Body() _d: Record<string, unknown>) {
-    return todo('GEN-09');
+  @ApiOperation({ summary: 'GEN-09 Report a post, comment, review or itinerary with a reason (once per item)' })
+  report(@CurrentUser() u: AuthUser, @Body() dto: CreateReportDto) {
+    return this.service.report(u, dto);
   }
 }
 
-@Module({ controllers: [BlogController] })
+@Module({
+  controllers: [BlogController],
+  providers: [BlogService],
+})
 export class BlogModule {}

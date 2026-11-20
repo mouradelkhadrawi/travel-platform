@@ -61,3 +61,99 @@ refunds with PENDING/REFUNDED/FAILED status, user cancellation with refund previ
 airline flight cancellation with 100% refunds (FLT-06). Tested with 31 new end-to-end checks
 (100 total) using an offline stand-in for Stripe; to be checked manually with the real test key.
 ================================================
+
+================================================
+Date: 2026-11-12
+Student: Mourad Elkhadrawi
+Tool: Claude (Anthropic)
+Related Requirement: FLT-05, FLT-23, FLT-29
+
+Prompt:
+Asked Claude to build the remaining flight requirements assigned to me.
+
+How the output was used:
+Added flight editing (times re-converted from local time, airports locked once bookings
+exist, cabin price/seat changes done atomically so seats never drop below booked + held,
+booking snapshots updated, confirmed passengers notified), the moderator's bookings list
+per flight with seats remaining and a CSV export (with CSV-injection protection), and a
+downloadable PDF e-ticket for confirmed bookings. 19 new end-to-end checks (119 total).
+================================================
+
+================================================
+Date: 2026-11-20
+Student: Mina Andrawes
+Tool: Claude Code (Anthropic)
+Related Requirement: ITN-01, ITN-03, ITN-05, ITN-07, ITN-08, ITN-09, ITN-10, ITN-12, ITN-14, ITN-16,
+ITN-18, ITN-20, ITN-21, ITN-25, ITN-26, BLG-01..BLG-10, BLG-12, GEN-08, GEN-09
+
+Context given to the AI:
+The project description PDF, the team conventions prompt and step list from Mourad (auth
+decorators, assertOwner, DTO validation, paginate, upload helpers, ExchangeRatesService,
+FlightsService/HotelsService reuse, atomic updates), and access to the team repository so it
+could read the existing stubs and schemas before writing code.
+
+Prompts (summary, in the order the work was done):
+1. Trip CRUD & ownership (ITN-01/03/20): create, list (most recently updated first), owner-only
+   detail with computed dates and city groups, edit (title <= 100 chars, countries from the
+   reference data, start date, public/private) and delete without affecting other users' clones.
+2. Days, renumbering & city grouping (ITN-05/07/08/09): add (city from the list, notes, max 60
+   days), edit, delete and reorder days with renumbering; dates computed from startDate;
+   consecutive days in the same city grouped with day count and budget subtotal.
+3. Activities & images (ITN-10/12, GEN-08): activity CRUD with optional time and cost; image
+   upload/delete limited to JPG/PNG, 5 MB and 5 images per activity; ownership checks.
+4. Budgets, transport costs & FX summary (ITN-14/16/18): budget entries and transport costs
+   (amount >= 0, currency); summary by category and by day including activity and transport
+   costs, converted to the preferred currency via the existing FXRatesAPI service with rate
+   date; invalid currencies and API failures handled.
+5. Public search, read-only view & cloning (ITN-20/21): keyword search (title, country, city)
+   with day/country/city filters; read-only view with author; clone into an independent private
+   copy that credits the original author; only public, non-hidden, active content.
+6. Flight & hotel search from an itinerary (ITN-25/26): reuse the existing flight and hotel
+   search services with destinations and dates derived from the trip.
+7. Blog posts, drafts, tags & images (BLG-01..04/08/10, GEN-08): posts (title/body required,
+   up to 5 tags of 30 chars, draft or published), paginated public list with tag filter, post
+   page, my posts, author-only edit/delete, images (max 5) and posts by tag.
+8. Comments & likes (BLG-05/06/07): comments 1-500 chars oldest first, owner-only edit/delete,
+   at most one like per user per post with proper status codes.
+9. Search, author pages & reports (BLG-09/12, GEN-09): keyword search in title, tags or author
+   name ordered by likes + comments then newest, "no results"; public author page; reports on
+   a post, comment, review or trip with a reason, once per user per item.
+10. Testing, review & PR: run every endpoint (including error cases) against a local test
+   database, check that hidden content and deactivated accounts never appear publicly and that
+   users can only modify their own resources, and draft the PR description into develop.
+
+How the output was used:
+- Itineraries: added itineraries.service.ts and itineraries.dto.ts and replaced the stubs in
+  itineraries.module.ts. Day dates are computed (startDate + order - 1), never stored; days,
+  activities, budgets and transport costs stay embedded in the itinerary; concurrent edits are
+  rejected with 409 (optimistic concurrency); clones get new ids and keep shared image files.
+- Blog: added blog.service.ts and blog.dto.ts and replaced the stubs in blog.module.ts. Likes
+  are limited by a unique {postId, userId} index (409 on duplicates); like/comment counters
+  and interactionScore are updated with $inc; deactivated users' comments show "Deleted user".
+- Testing: 123 end-to-end HTTP checks against a local MongoDB replica set with the seeded
+  reference data, covering normal and error cases (400/401/403/404/409), parallel likes, the
+  60-day limit, cached/stale exchange rates, hidden content and deactivated authors. All
+  requirement checks passed. The AI also caught a bug where PATCH requests would have erased
+  fields that were not sent; it was fixed before submission.
+================================================
+
+================================================
+Date: 2026-11-20
+Student: Mina Andrawes
+Tool: Claude Code (Anthropic)
+Related Requirement: ACC-12, GEN-05, GEN-07, GEN-10, HTL-23, BLG-09, BLG-12
+
+Prompt:
+Review the whole repository (not just my part) against the official requirements workbook,
+find bugs and mistakes and fix them, without changing other people's AI prompt log entries.
+
+How the output was used:
+Claude read every requirement in SP1_Requirements.xlsx, ran the team's smoke test, my
+itinerary/blog checks and a new end-to-end hotel flow check (rooms, search, booking, payment,
+cancellation/refund, reviews, moderation) against a local test database, and fixed what failed:
+deactivated users' hotel reviews now show "Deleted user" (ACC-12); admins can hide/un-hide content
+directly, audited (GEN-10, GEN-07); hiding or deleting a review recomputes the hotel rating
+(HTL-23); admin comment/post deletion keeps blog counters and likes consistent (BLG-09); the
+author page is paginated (GEN-05). Changes to other members' modules are listed in the PR for
+the team leader to review. Result: 119 + 123 + 51 checks passing.
+================================================

@@ -63,6 +63,8 @@ export class TransportCost {
   @Prop({ enum: ['FLIGHT', 'TRAIN', 'BUS', 'CAR', 'FERRY', 'OTHER'], required: true }) mode: string;
   @Prop({ required: true }) fromCityId: string;
   @Prop({ required: true }) toCityId: string;
+  @Prop() fromCityName?: string; // denormalised for display
+  @Prop() toCityName?: string;
   @Prop({ required: true, min: 0 }) amount: number;
   @Prop({ required: true, uppercase: true }) currency: string;
   @Prop({ type: SchemaTypes.ObjectId, required: true }) dayId: Types.ObjectId; // the day the trip happens
@@ -79,7 +81,9 @@ export class CloneAttribution {
   @Prop() clonedAt: Date;
 }
 
-@Schema({ timestamps: true })
+// optimisticConcurrency: a save() fails (-> 409) if someone else saved the same itinerary in between,
+// so two concurrent edits (e.g. add day + reorder) can never silently overwrite each other.
+@Schema({ timestamps: true, optimisticConcurrency: true })
 export class Itinerary {
   @Prop({ type: SchemaTypes.ObjectId, ref: 'User', required: true, index: true }) ownerId: Types.ObjectId;
   @Prop({ required: true, trim: true, maxlength: 100 }) title: string; // ITN-01

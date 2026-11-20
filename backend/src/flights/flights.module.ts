@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpCode, Module, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Module, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { Response } from 'express';
+import { ApiCookieAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { FlightsService } from './flights.service';
-import { CabinDto, CreateFlightDto, FlightSearchDto } from './flights.dto';
+import { CabinDto, CreateFlightDto, FlightBookingsQueryDto, FlightSearchDto, UpdateCabinDto, UpdateFlightDto } from './flights.dto';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators';
 import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
@@ -40,8 +41,8 @@ export class FlightsController {
   @Patch(':id')
   @ApiCookieAuth()
   @Roles(Role.AIRLINE_MODERATOR)
-  @ApiOperation({ summary: 'FLT-05 Modify schedule (notifies passengers) [TODO]' })
-  update(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: Record<string, unknown>) {
+  @ApiOperation({ summary: 'FLT-05 Edit times (local) / airports (only without bookings); confirmed passengers notified' })
+  update(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: UpdateFlightDto) {
     return this.service.update(u, id, dto);
   }
 
@@ -65,12 +66,12 @@ export class FlightsController {
   @Patch(':id/cabins/:cabinId')
   @ApiCookieAuth()
   @Roles(Role.AIRLINE_MODERATOR)
-  @ApiOperation({ summary: 'FLT-04/05 Update cabin seats / prices [TODO]' })
+  @ApiOperation({ summary: 'FLT-04/05 Edit cabin price / seat count (never below booked + held; bookings keep old price)' })
   updateCabin(
     @CurrentUser() u: AuthUser,
     @Param('id', ParseObjectIdPipe) id: string,
     @Param('cabinId', ParseObjectIdPipe) cabinId: string,
-    @Body() dto: Record<string, unknown>,
+    @Body() dto: UpdateCabinDto,
   ) {
     return this.service.updateCabin(u, id, cabinId, dto);
   }
@@ -78,17 +79,20 @@ export class FlightsController {
   @Get(':id/bookings')
   @ApiCookieAuth()
   @Roles(Role.AIRLINE_MODERATOR, Role.ADMIN)
-  @ApiOperation({ summary: 'FLT-29 Bookings on this flight [TODO]' })
-  bookings(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
-    return this.service.bookings(u, id);
+  @ApiOperation({ summary: 'FLT-29 Bookings on this flight + seats remaining per cabin' })
+  bookings(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Query() q: FlightBookingsQueryDto) {
+    return this.service.bookings(u, id, q);
   }
 
   @Get(':id/passengers/export')
   @ApiCookieAuth()
   @Roles(Role.AIRLINE_MODERATOR, Role.ADMIN)
-  @ApiOperation({ summary: 'FLT-29 Export passenger list as CSV [TODO]' })
-  export(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
-    return this.service.exportPassengers(u, id);
+  @ApiProduces('text/csv')
+  @ApiOperation({ summary: 'FLT-29 Download the passenger list as CSV' })
+  async export(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Res({ passthrough: true }) res: Response) {
+    const { filename, csv } = await this.service.exportPassengers(u, id);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"` });
+    return csv;
   }
 }
 

@@ -15,6 +15,7 @@ import { AuthUser, CurrentUser, Roles } from '../common/decorators';
 import { ProviderType, Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
 import { AuditService } from '../audit/audit.module';
+import { HotelBookingsModule } from '../hotel-bookings/hotel-bookings.module';
 import { UsersModule } from '../users/users.module';
 
 @ApiTags('Admin')
@@ -109,6 +110,30 @@ export class AdminController {
     return this.admin.resolveReport(u, id, dto, ip);
   }
 
+  @Patch('content/:type/:id/hide')
+  @ApiParam({ name: 'type', enum: ['post', 'comment', 'review', 'itinerary'] })
+  @ApiOperation({ summary: 'GEN-10 Hide content directly (visible only to its author and admins)' })
+  hideContent(
+    @CurrentUser() u: AuthUser,
+    @Param('type') type: string,
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Ip() ip: string,
+  ) {
+    return this.admin.setContentHidden(u, type, id, true, ip);
+  }
+
+  @Patch('content/:type/:id/unhide')
+  @ApiParam({ name: 'type', enum: ['post', 'comment', 'review', 'itinerary'] })
+  @ApiOperation({ summary: 'GEN-10 Make hidden content visible again' })
+  unhideContent(
+    @CurrentUser() u: AuthUser,
+    @Param('type') type: string,
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Ip() ip: string,
+  ) {
+    return this.admin.setContentHidden(u, type, id, false, ip);
+  }
+
   @Delete('content/:type/:id')
   @ApiParam({ name: 'type', enum: ['post', 'comment', 'review', 'itinerary'] })
   @ApiOperation({ summary: 'GEN-10 Delete inappropriate content' })
@@ -129,7 +154,7 @@ export class AdminController {
 }
 
 @Module({
-  imports: [UsersModule],
+  imports: [UsersModule, HotelBookingsModule],
   controllers: [AdminController],
   providers: [AdminService],
 })
