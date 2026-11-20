@@ -34,7 +34,7 @@ export class CreateHotelDto {
   @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(250)
   address!: string;
 
-  @ApiProperty({ example: 'CAI', description: 'cityId of a seeded city (country is taken from the city)' })
+  @ApiProperty({ example: 'cairo', description: 'cityId of a seeded city (country is taken from the city)' })
   @Transform(trim) @IsString() @IsNotEmpty()
   cityId!: string;
 

@@ -28,7 +28,7 @@ export enum HotelSortBy {
 
 /** HTL-11 + HTL-12 */
 export class HotelSearchDto extends StayQueryDto {
-  @ApiPropertyOptional({ example: 'CAI', description: 'cityId of a seeded city' })
+  @ApiPropertyOptional({ example: 'cairo', description: 'cityId of a seeded city' })
   @IsOptional() @Transform(trim) @IsString() cityId?: string;
 
   @ApiPropertyOptional({ example: 'EG', description: 'Country code (use cityId or countryCode, or both)' })
