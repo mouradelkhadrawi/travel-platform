@@ -10,6 +10,7 @@ import { AuthUser } from '../common/decorators';
 import { AccountStatus, PostStatus, ReportableType, Role, Visibility } from '../common/enums';
 import { assertOwner } from '../common/guards/roles.guard';
 import { paginate } from '../common/utils/paginate';
+import { PaginationQueryDto } from '../common/dto/pagination.dto';
 import { deleteImage, MAX_IMAGES_PER_ITEM, saveImage } from '../common/uploads';
 import { escapeRegex } from '../reference/reference.module';
 import { CommentDto, CreatePostDto, CreateReportDto, MyPostsQueryDto, PostsQueryDto, UpdatePostDto } from './blog.dto';
@@ -315,25 +316,38 @@ export class BlogService {
 
   // ======================= BLG-12 author page =======================
 
-  /** Public profile: name + join date + published posts + public itineraries. Never email/role/status. */
-  async author(id: string) {
+  /**
+   * Public profile: name + join date + published posts + public itineraries. Never email/role/status.
+   * Both lists are paginated with the same page/limit (GEN-05: page size 10).
+   */
+  async author(id: string, q: PaginationQueryDto) {
     const u = await this.users.findById(id, 'name createdAt status role').lean();
     if (!u || u.status === AccountStatus.DEACTIVATED || u.role !== Role.USER) throw new NotFoundException('Author not found');
     const authorId = new Types.ObjectId(id);
-    const [posts, itineraries] = await Promise.all([
-      this.posts.find({ authorId, status: PostStatus.PUBLISHED, hidden: false }).sort({ publishedAt: -1 }).limit(100).lean<LeanPost[]>(),
+    const skip = (q.page - 1) * q.limit;
+    const postFilter = { authorId, status: PostStatus.PUBLISHED, hidden: false };
+    const itnFilter = { ownerId: authorId, visibility: Visibility.PUBLIC, hidden: false };
+    const [posts, postTotal, itineraries, itnTotal] = await Promise.all([
+      this.posts.find(postFilter).sort({ publishedAt: -1, _id: 1 }).skip(skip).limit(q.limit).lean<LeanPost[]>(),
+      this.posts.countDocuments(postFilter),
       this.itineraries
-        .find({ ownerId: authorId, visibility: Visibility.PUBLIC, hidden: false }, 'title countries startDate days.cityName cloneCount updatedAt')
-        .sort({ updatedAt: -1 })
-        .limit(100)
+        .find(itnFilter, 'title countries startDate days.cityName cloneCount updatedAt')
+        .sort({ updatedAt: -1, _id: 1 })
+        .skip(skip)
+        .limit(q.limit)
         .lean(),
+      this.itineraries.countDocuments(itnFilter),
     ]);
+    const meta = (total: number) => ({ page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) });
     return {
       id: u._id,
       name: u.name,
       joinedAt: (u as unknown as { createdAt: Date }).createdAt,
-      posts: await this.toListItems(posts),
-      itineraries: itineraries.map(({ days, ...i }) => ({ ...i, dayCount: days.length, cities: [...new Set(days.map((d) => d.cityName))] })),
+      posts: { items: await this.toListItems(posts), ...meta(postTotal) },
+      itineraries: {
+        items: itineraries.map(({ days, ...i }) => ({ ...i, dayCount: days.length, cities: [...new Set(days.map((d) => d.cityName))] })),
+        ...meta(itnTotal),
+      },
     };
   }
 

@@ -6,6 +6,7 @@ import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
 import { IMAGE_UPLOAD_BODY, IMAGE_UPLOAD_OPTIONS } from '../common/uploads';
 import { BlogService } from './blog.service';
+import { PaginationQueryDto } from '../common/dto/pagination.dto';
 import { CommentDto, CreatePostDto, CreateReportDto, MyPostsQueryDto, PostsQueryDto, UpdatePostDto } from './blog.dto';
 
 /**
@@ -125,9 +126,9 @@ export class BlogController {
 
   @Public()
   @Get('authors/:id')
-  @ApiOperation({ summary: 'BLG-12 Public author page: name, join date, published posts, public itineraries' })
-  author(@Param('id', ParseObjectIdPipe) id: string) {
-    return this.service.author(id);
+  @ApiOperation({ summary: 'BLG-12 Public author page: name, join date, published posts, public itineraries (paginated)' })
+  author(@Param('id', ParseObjectIdPipe) id: string, @Query() q: PaginationQueryDto) {
+    return this.service.author(id, q);
   }
 
   @Post('reports')

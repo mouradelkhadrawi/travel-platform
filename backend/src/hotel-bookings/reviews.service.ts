@@ -6,7 +6,7 @@ import { CreateReviewDto, ReviewsQueryDto, UpdateReviewDto } from './reviews.dto
 import { Hotel } from '../hotels/schemas/hotel.schemas';
 import { bad, round2 } from '../hotels/stay';
 import { AuthUser } from '../common/decorators';
-import { BookingStatus, Role } from '../common/enums';
+import { AccountStatus, BookingStatus, Role } from '../common/enums';
 import { assertOwner } from '../common/guards/roles.guard';
 
 const isDuplicateKey = (e: unknown) => (e as { code?: number }).code === 11000;
@@ -120,7 +120,7 @@ export class ReviewsService {
     const [rows, total] = await Promise.all([
       this.reviews
         .find(filter)
-        .populate('userId', 'name firstName') // display name only, never email or password
+        .populate('userId', 'name firstName status') // display name only, never email or password
         .sort({ createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -129,7 +129,9 @@ export class ReviewsService {
     ]);
 
     const items = rows.map((r) => {
-      const u = r.userId as unknown as { _id: Types.ObjectId; name?: string; firstName?: string } | null;
+      const u = r.userId as unknown as { _id: Types.ObjectId; name?: string; firstName?: string; status?: AccountStatus } | null;
+      // ACC-12: reviews of deactivated accounts stay, but are shown as "Deleted user"
+      const deleted = !u || u.status === AccountStatus.DEACTIVATED;
       const dates = r as unknown as { createdAt?: Date; updatedAt?: Date };
       return {
         id: r._id,
@@ -137,7 +139,7 @@ export class ReviewsService {
         text: r.text,
         hidden: r.hidden,
         reply: r.reply,
-        author: { id: u?._id, name: u?.name ?? u?.firstName ?? 'Guest' },
+        author: deleted ? { id: null, name: 'Deleted user' } : { id: u._id, name: u.name ?? u.firstName ?? 'Guest' },
         createdAt: dates.createdAt,
         updatedAt: dates.updatedAt,
       };

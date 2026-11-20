@@ -351,7 +351,7 @@ ok((await guest.call('GET', `/flights/search?from=CAI&to=DXB&departDate=${D('12-
 ok((await mod.call('POST', `/flights/${flight._id}/cancel`)).s === 409, 'cannot cancel a flight twice');
 
 ok((await guest.call('GET', '/flights/not-an-id')).s === 400, 'malformed id -> 400');
-ok((await users[0].call('POST', '/posts', {})).s === 501, 'unimplemented endpoint -> 501');
+ok((await users[0].call('POST', '/posts', {})).s === 400, 'GEN-02 empty post body rejected with validation errors');
 
 await db.close();
 console.log(`\n${pass} passed, ${fail} failed`);
