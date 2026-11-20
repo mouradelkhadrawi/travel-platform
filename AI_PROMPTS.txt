@@ -136,3 +136,24 @@ How the output was used:
   requirement checks passed. The AI also caught a bug where PATCH requests would have erased
   fields that were not sent; it was fixed before submission.
 ================================================
+
+================================================
+Date: 2026-11-20
+Student: Mina Andrawes
+Tool: Claude Code (Anthropic)
+Related Requirement: ACC-12, GEN-05, GEN-07, GEN-10, HTL-23, BLG-09, BLG-12
+
+Prompt:
+Review the whole repository (not just my part) against the official requirements workbook,
+find bugs and mistakes and fix them, without changing other people's AI prompt log entries.
+
+How the output was used:
+Claude read every requirement in SP1_Requirements.xlsx, ran the team's smoke test, my
+itinerary/blog checks and a new end-to-end hotel flow check (rooms, search, booking, payment,
+cancellation/refund, reviews, moderation) against a local test database, and fixed what failed:
+deactivated users' hotel reviews now show "Deleted user" (ACC-12); admins can hide/un-hide content
+directly, audited (GEN-10, GEN-07); hiding or deleting a review recomputes the hotel rating
+(HTL-23); admin comment/post deletion keeps blog counters and likes consistent (BLG-09); the
+author page is paginated (GEN-05). Changes to other members' modules are listed in the PR for
+the team leader to review. Result: 119 + 123 + 51 checks passing.
+================================================
