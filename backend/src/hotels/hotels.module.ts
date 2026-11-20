@@ -7,26 +7,33 @@ import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators';
 import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
 import { IMAGE_UPLOAD_BODY, IMAGE_UPLOAD_OPTIONS } from '../common/uploads';
-import { todo } from '../common/utils/todo';
 import { ReferenceModule } from '../reference/reference.module';
+import { HotelBookingsModule } from '../hotel-bookings/hotel-bookings.module';
+import { ReservationsQueryDto } from '../hotel-bookings/hotel-bookings.dto';
+import { ReviewsQueryDto } from '../hotel-bookings/reviews.dto';
+import { ReviewsService } from '../hotel-bookings/reviews.service';
 import { CreateHotelDto, HotelPoliciesDto, UpdateHotelDto } from './hotels.dto';
 import { HotelsService } from './hotels.service';
+import { HotelSearchDto, OptionalStayQueryDto, StayQueryDto } from './search.dto';
 import { AddRangeDto, CalendarQueryDto, ChangeAvailabilityDto, CreateRoomDto, UpdateRoomDto } from './rooms.dto';
 import { RoomsService } from './rooms.service';
-import { HotelSearchDto, OptionalStayQueryDto, StayQueryDto } from './search.dto';
-import { ReservationsQueryDto } from '../hotel-bookings/hotel-bookings.dto';
+
 /**
- * 
  * HOTELS - owner: Karim
  * ADMIN creates the hotel (HTL-01), then its moderator via POST /admin/moderators;
  * every moderator write calls assertOwnsProvider(user, hotelId) inside the services.
  * Availability design: hotels/schemas/hotel.schemas.ts (Room.availability ranges + RoomNight unique index).
  * All prices are in the platform currency (PAY-04). Dates are whole days (UTC midnight).
+ * HotelsService.search() is reused by ITN-25 (itineraries).
  */
 @ApiTags('Hotels')
 @Controller('hotels')
 export class HotelsController {
-  constructor(private readonly service: HotelsService, private readonly rooms: RoomsService) {}
+  constructor(
+    private readonly service: HotelsService,
+    private readonly rooms: RoomsService,
+    private readonly reviews: ReviewsService,
+  ) {}
 
   @Post()
   @ApiCookieAuth()
@@ -36,14 +43,14 @@ export class HotelsController {
     return this.service.create(u, dto);
   }
 
-    @Public()
+  @Public()
   @Get('search')
   @ApiOperation({ summary: 'HTL-11/12 Search by city or country, dates, guests, rooms + price/rating filters and sorting' })
   search(@Query() q: HotelSearchDto) {
     return this.service.search(q);
   }
 
-   @Public()
+  @Public()
   @Get(':id')
   @ApiOperation({ summary: 'HTL-02 Hotel details (profile, photos, amenities, times, tiers, rating); add checkIn + checkOut to include available rooms' })
   get(@Param('id', ParseObjectIdPipe) id: string, @Query() q: OptionalStayQueryDto, @CurrentUser() u?: AuthUser) {
@@ -118,7 +125,7 @@ export class HotelsController {
     return this.rooms.removeRoom(u, id, roomId);
   }
 
-   @Public()
+  @Public()
   @Get(':id/rooms/available')
   @ApiOperation({ summary: 'HTL-15 Rooms free for the dates: type, beds, occupancy, price/night, stay total' })
   available(@Param('id', ParseObjectIdPipe) id: string, @Query() q: StayQueryDto) {
@@ -159,7 +166,7 @@ export class HotelsController {
     return this.rooms.calendar(u, id, q);
   }
 
-    @Get(':id/reservations')
+  @Get(':id/reservations')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR, Role.ADMIN)
   @ApiOperation({ summary: 'HTL-22 Reservations of my hotel (guest, dates, status), filter by status or check-in range' })
@@ -169,16 +176,16 @@ export class HotelsController {
 
   @Public()
   @Get(':id/reviews')
-  @ApiOperation({ summary: 'HTL-24 Average rating, rating count, reviews newest first [TODO]' })
-  reviews(@Param('id', ParseObjectIdPipe) _id: string, @Query() _q: Record<string, unknown>) {
-    return todo('HTL-24');
+  @ApiOperation({ summary: 'HTL-24 Average rating, rating count and reviews (newest first, paginated)' })
+  listReviews(@Param('id', ParseObjectIdPipe) id: string, @Query() q: ReviewsQueryDto, @CurrentUser() u?: AuthUser) {
+    return this.reviews.listForHotel(id, q, u);
   }
 }
 
 @Module({
-  imports: [ReferenceModule],
+  imports: [ReferenceModule, HotelBookingsModule],
   controllers: [HotelsController],
   providers: [HotelsService, RoomsService],
-  exports: [HotelsService], // Hamza reuses search() for ITN-25 (added in Step 3)
+  exports: [HotelsService], // ITN-25 (itineraries) calls HotelsService.search()
 })
 export class HotelsModule {}

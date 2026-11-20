@@ -7,18 +7,21 @@ import { todo } from '../common/utils/todo';
 import { PaymentsModule } from '../payments/payments.module';
 import { CreateHotelBookingDto, MyHotelBookingsQueryDto } from './hotel-bookings.dto';
 import { HotelBookingsService } from './hotel-bookings.service';
+import { CreateReviewDto, UpdateReviewDto } from './reviews.dto';
+import { ReviewsService } from './reviews.service';
 
 /**
  * HOTEL BOOKINGS - owner: Karim
  * HTL-16/18: HotelBookingsService.create() holds all rooms in one transaction (RoomNight HELD, unique {roomId,date}).
  * Payments (PaymentsModule) confirm the booking: HELD -> BOOKED. Expiry: HotelBookingsService.expireHolds() (cron).
  * HTL-20/21: my reservations, details, cancellation preview and cancellation with refund per the hotel tiers.
+ * HTL-23/24: completion job + reviews (ReviewsService, one review per completed reservation).
  */
 @ApiTags('Hotel bookings')
 @ApiCookieAuth()
 @Controller()
 export class HotelBookingsController {
-  constructor(private readonly service: HotelBookingsService) {}
+  constructor(private readonly service: HotelBookingsService, private readonly reviews: ReviewsService) {}
 
   @Post('hotel-bookings')
   @Roles(Role.USER)
@@ -57,23 +60,23 @@ export class HotelBookingsController {
 
   @Post('hotel-bookings/:id/review')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'HTL-23 Rate 1-5 + optional review (<= 1000 chars) once per Completed reservation [TODO]' })
-  review(@Param('id', ParseObjectIdPipe) _id: string, @Body() _d: Record<string, unknown>) {
-    return todo('HTL-23', 'recalculate hotel.averageRating / ratingCount');
+  @ApiOperation({ summary: 'HTL-23 Rate 1-5 + optional review (<= 1000 chars), once per Completed reservation' })
+  review(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: CreateReviewDto) {
+    return this.reviews.create(u, id, dto);
   }
 
   @Patch('reviews/:id')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'HTL-23 Edit my review [TODO]' })
-  editReview(@Param('id', ParseObjectIdPipe) _id: string, @Body() _d: Record<string, unknown>) {
-    return todo('HTL-23');
+  @ApiOperation({ summary: 'HTL-23 Edit my review' })
+  editReview(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string, @Body() dto: UpdateReviewDto) {
+    return this.reviews.update(u, id, dto);
   }
 
   @Delete('reviews/:id')
   @Roles(Role.USER)
-  @ApiOperation({ summary: 'HTL-23 Delete my review [TODO]' })
-  deleteReview(@Param('id', ParseObjectIdPipe) _id: string) {
-    return todo('HTL-23');
+  @ApiOperation({ summary: 'HTL-23 Delete my review' })
+  deleteReview(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.reviews.remove(u, id);
   }
 
   @Post('reviews/:id/reply')
@@ -87,7 +90,7 @@ export class HotelBookingsController {
 @Module({
   imports: [PaymentsModule],
   controllers: [HotelBookingsController],
-  providers: [HotelBookingsService],
-  exports: [HotelBookingsService],
+  providers: [HotelBookingsService, ReviewsService],
+  exports: [HotelBookingsService, ReviewsService],
 })
 export class HotelBookingsModule {}
