@@ -86,19 +86,42 @@ Tool: Claude Code (Anthropic)
 Related Requirement: ITN-01, ITN-03, ITN-05, ITN-07, ITN-08, ITN-09, ITN-10, ITN-12, ITN-14, ITN-16,
 ITN-18, ITN-20, ITN-21, ITN-25, ITN-26, BLG-01..BLG-10, BLG-12, GEN-08, GEN-09
 
-Prompt:
-Gave Claude the project description, my requirement list and the team conventions prompt from
-Mourad, and asked it to implement all itinerary, blog and user-report endpoints on top of the
-existing stubs and schemas, following the team's patterns (assertOwner, DTO validation,
-paginate, uploads helpers, ExchangeRatesService, FlightsService/HotelsService reuse).
+Prompts (summary, one per step):
+1. Trip CRUD & ownership (ITN-01/03/20): schema, DTOs, service and controller for create, list
+   (most recently updated first), owner-only detail with computed dates and city groups, edit
+   (title <= 100 chars, countries from the reference data, start date, public/private) and
+   delete without affecting other users' clones.
+2. Days, renumbering & city grouping (ITN-05/07/08/09): add (city from the list, notes, max 60
+   days), edit, delete and reorder days with renumbering; compute dates from startDate and group
+   consecutive days in the same city with day count and budget subtotal.
+3. Activities & images (ITN-10/12, GEN-08): activity CRUD with optional time and cost, image
+   upload/delete limited to JPG/PNG, 5 MB and 5 images per activity, with ownership checks.
+4. Budgets, transport costs & FX summary (ITN-14/16/18): budget entries and transport costs
+   (amount >= 0, currency), budget summary by category and by day including activity and
+   transport costs, converted to the preferred currency via the existing FXRatesAPI service with
+   rate date, handling invalid currencies and API failures.
+5. Public search, read-only view & cloning (ITN-20/21): keyword search (title, country, city)
+   with day/country/city filters, read-only view with author, and cloning into an independent
+   private copy that credits the original author; only public, non-hidden, active content.
+6. Flight & hotel search from an itinerary (ITN-25/26): reuse the existing flight and hotel
+   search services with destinations and dates derived from the trip.
+7. Blog posts, drafts, tags & images (BLG-01..04/08/10, GEN-08): posts (title/body required,
+   up to 5 tags of 30 chars, draft or published), paginated public list with tag filter, post
+   page, my posts, author-only edit/delete, images (max 5) and posts by tag.
+8. Comments & likes (BLG-05/06/07): comments 1-500 chars oldest first, owner-only edit/delete,
+   at most one like per user per post with proper status codes.
+9. Search, author pages & reports (BLG-09/12, GEN-09): keyword search in title, tags or author
+   name ordered by likes + comments then newest, "no results"; public author page; reports on
+   a post, comment, review or trip with a reason, once per user per item.
+10. Review & PR: check that hidden content and deactivated accounts never appear publicly, that
+   users can only modify their own resources and that Swagger docs are accurate; draft the PR
+   description into develop.
 
 How the output was used:
-Added ItinerariesService + DTOs (CRUD, days with computed dates and renumbering, city groups,
-activities + images, budgets, transport costs, budget summary converted to the preferred
-currency with rate date / stale flag, public search + read-only view, clone with new ids and
-attribution, hotel search per city group and flight search from the first day's city) and
-BlogService + DTOs (posts, drafts, tags, images, comments, likes with a unique index, search
-ordered by interaction score, author page, reports). Hidden content and deactivated authors are
-excluded from public views. Reviewed the code and checked it with 123 end-to-end requests
-against a local test database (all requirement checks passed).
+Added ItinerariesService + DTOs and BlogService + DTOs on top of the existing stubs and schemas,
+following the team conventions (assertOwner, class-validator DTOs, paginate, shared upload
+helpers, ExchangeRatesService, FlightsService/HotelsService reuse). Hidden content and
+deactivated authors are excluded from public views; concurrent itinerary edits are rejected
+with 409 (optimistic concurrency) and likes are limited by a unique index. Checked with 123
+end-to-end requests against a local test database (all requirement checks passed).
 ================================================
