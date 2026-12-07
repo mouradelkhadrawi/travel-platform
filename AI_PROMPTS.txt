@@ -157,3 +157,27 @@ directly, audited (GEN-10, GEN-07); hiding or deleting a review recomputes the h
 author page is paginated (GEN-05). Changes to other members' modules are listed in the PR for
 the team leader to review. Result: 119 + 123 + 51 checks passing.
 ================================================
+
+================================================
+Date: 2026-12-06
+Student: Mina Andrawes
+Tool: Claude Code (Anthropic)
+Related Requirement: ACC-10, ACC-19, GEN-02, GEN-03, GEN-04, GEN-05, GEN-14..17, ITN-01..21, ITN-25, ITN-26, ITN-28
+
+Prompt:
+Read Milestone 2 in the project description, split the work between the four of us (I go first),
+continue from our Milestone 1 backend, and build my part: the shared frontend foundation and the
+itinerary pages.
+
+How the output was used:
+Claude set up the Next.js 16 frontend that everyone builds on: /api proxy to the backend so the
+httpOnly auth cookies work (no tokens in JavaScript), API helpers with session refresh, login /
+register / logout / change password with redirect back after login, role-based navigation, one
+shared design system and components (field errors, confirm before delete, empty states,
+pagination, loading). Then the itinerary pages following the spec's rendering table: public
+search (dynamic SSR), public itinerary (ISR, SEO, copy, print to PDF), my itineraries, the editor
+(days, reorder, activities, photos, budgets, transport), budget summary with currency conversion,
+and hotel/flight search from an itinerary. I checked it with lint, a production build and a
+browser test against the local backend (register, create, edit, upload, convert, publish, search,
+copy, login redirect). It also wrote docs/MILESTONE2_PLAN.md with everyone's tasks.
+================================================
