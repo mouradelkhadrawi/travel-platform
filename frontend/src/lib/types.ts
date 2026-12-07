@@ -140,3 +140,69 @@ export interface Country {
   name: string;
   currency: string;
 }
+
+/* ---------- Payments (PAY-01/02/03) - shared by flights (Mourad) and hotels (Karim) ---------- */
+
+export type BookingType = 'flight' | 'hotel';
+
+/** FLT-09 / HTL-10: refund % when cancelling at least `minDaysBefore` days before departure / check-in. */
+export interface RefundTier {
+  minDaysBefore: number;
+  refundPercent: number;
+}
+
+export interface FlightPolicyLeg {
+  flightNumber: string;
+  route: string;
+  airline?: string;
+  policyVersion?: number;
+  cancellationTiers?: RefundTier[];
+  freeBaggage?: { bags: number; maxKgPerBag: number };
+  extraBaggage?: { pricePerBag: number; maxExtraBagsPerPassenger: number } | null;
+}
+
+/** Policy snapshot of a booking: flights have `legs`, hotels have hotel / check-in / tiers. */
+export interface BookingPolicySnapshot {
+  legs?: FlightPolicyLeg[];
+  note?: string;
+  hotel?: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  cancellationTiers?: RefundTier[];
+}
+
+/** GET /api/bookings/:type/:id/policies */
+export interface BookingPolicies {
+  bookingType: BookingType;
+  bookingId: string;
+  reference: string;
+  status: string;
+  totalPrice: number;
+  currency: string;
+  holdExpiresAt?: string;
+  policies: BookingPolicySnapshot;
+  accepted: { acceptedAt: string } | null;
+}
+
+/** POST /api/payments */
+export interface PaymentStart {
+  paymentId: string;
+  status: PaymentStatus;
+  amount: number;
+  currency: string;
+  clientSecret: string | null;
+}
+
+export type PaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+
+/** GET /api/payments/:id */
+export interface Payment {
+  _id: string;
+  bookingType: BookingType;
+  bookingId: string;
+  amount: number;
+  currency: string;
+  status: PaymentStatus;
+  failureReason?: string;
+  paidAt?: string;
+}
