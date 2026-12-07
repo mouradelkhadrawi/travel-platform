@@ -66,4 +66,34 @@ Production check: `npm run build && npm start`. Lint: `npm run lint`.
 | `/my/itineraries/[id]/hotels`, `/flights` | search from the itinerary | dynamic SSR | Mina |
 | `/blog`, `/blog/[id]`, `/blog/mine`, `/blog/new`, `/tags/[tag]`, `/authors/[id]`, `/account`, notifications | blog, profile, notifications | see `docs/MILESTONE2_PLAN.md` | Hamza |
 | `/hotels/...`, `/my/bookings` (hotels), `/moderator/hotel/...` | hotels | see plan | Karim |
-| `/flights/...`, `/my/bookings` (flights), payment, `/moderator/airline/...`, `/admin/...` | flights, payments, admin | see plan | Mourad |
+| `/flights` | flight search, one way / round trip (pick outbound, then return) | dynamic SSR | Mourad |
+| `/flights/[id]` | flight details: local times, cabins, seats left, policies | dynamic SSR | Mourad |
+| `/flights/book` | passengers + extra bags -> price summary -> hold seats | SSR + client | Mourad |
+| `/checkout/[flight\|hotel]/[id]` | **shared payment step**: policies + accept, 10-min hold timer, Stripe card form | SSR + client | Mourad |
+| `/my/bookings` | redirects to `/my/bookings/flights` | static | Mourad |
+| `/my/bookings/flights`, `/my/bookings/flights/[id]` | Upcoming / Past / Cancelled, e-ticket PDF, cancel with refund preview | dynamic SSR + client | Mourad |
+| `/my/bookings/hotels`, `/my/bookings/hotels/[id]` | hotel tab (use `<BookingTabs active="hotels" />`) | dynamic SSR | Karim |
+| `/moderator/airline` (+ `/policies`, `/profile`, `/flights/[id]`) | flights, create flight, cabins, cancel flight, bookings + CSV, policies, logo | SSR + client | Mourad |
+| `/admin` (+ `/providers`, `/bookings`, `/reports`, `/audit`) | accounts, airlines & hotels + their moderators, all bookings, reports, audit log | SSR + client | Mourad |
+
+## Payments, flights and admin – notes for teammates (Mourad)
+
+- **Paying for a hotel booking (Karim):** after `POST /api/hotel-bookings/hold` succeeds, just
+  `router.push(\`/checkout/hotel/${booking._id}\`)`. After a verified payment the user lands on
+  `/my/bookings/hotels/<id>?paid=1` - show a "booking confirmed" message there when `paid` is set.
+- **Showing policies:** `components/payment/PolicySummary.tsx` (`PolicySummary`, `TiersText`) renders a
+  booking's policy snapshot / refund tiers in plain words.
+- **My bookings tabs:** `components/bookings/BookingTabs.tsx` has `BookingTabs` (Flights | Hotels) and
+  `GroupTabs` (Upcoming / Past / Cancelled).
+- **Dashboard forms:** `components/dashboard/useSubmit.ts` (busy / error / success / field errors + refresh)
+  and `DashTabs.tsx`.
+- **Types** for flights and admin live in `lib/flight-types.ts` (separate from `lib/types.ts` to avoid
+  merge conflicts). Flight times are shown with `localTime()` / `localDay()` from `lib/flight-format.ts`,
+  which read the airport's wall-clock time straight from the backend string (no browser time zones).
+- **Stripe:** put the test **publishable** key in `frontend/.env.local` as
+  `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...`. Test card 4242 4242 4242 4242 (any future date,
+  any CVC); 4000 0000 0000 0002 is declined. The secret key only goes in `backend/.env`.
+- **Known warning:** in a production build, pages with a dynamic `[id]` segment sometimes log React
+  error #418 (hydration) in the browser console. It also happens on an empty test page that only
+  prints its id, on Next.js 16.5.0 and 16.5.1, so it comes from Next.js with Cache Components, not our
+  code. React recovers by itself and the pages work normally.

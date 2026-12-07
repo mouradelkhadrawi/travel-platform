@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsDateString, IsEmail, IsEnum, IsIn, IsMongoId, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { PASSWORD_MESSAGE, PASSWORD_REGEX } from '../auth/password.util';
-import { AccountStatus, ReportStatus, Role } from '../common/enums';
+import { AccountStatus, ProviderType, ReportStatus, Role } from '../common/enums';
 import { trim, trimLower } from '../auth/dto/auth.dto';
 import { Transform } from 'class-transformer';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
@@ -65,4 +65,11 @@ export class AdminBookingsQueryDto extends PaginationQueryDto {
   @IsDateString()
   dateFrom?: string;
   @ApiPropertyOptional({ example: '2026-12-31' }) @IsOptional() @IsDateString() dateTo?: string;
+}
+
+/** ACC-15: list airlines / hotels (active and inactive) so the admin can (de)activate them. */
+export class ProvidersQueryDto extends PaginationQueryDto {
+  @ApiProperty({ enum: ProviderType }) @IsEnum(ProviderType) type: ProviderType;
+  @ApiPropertyOptional({ description: 'search by name (and code for airlines)' }) @IsOptional() @IsString() @MaxLength(100) search?: string;
+  @ApiPropertyOptional({ enum: ['true', 'false'] }) @IsOptional() @IsIn(['true', 'false']) active?: 'true' | 'false';
 }

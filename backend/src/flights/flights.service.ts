@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Model, PipelineStage, Types } from 'mongoose';
@@ -6,7 +6,8 @@ import { Flight, FlightDocument } from './schemas/flight.schema';
 import { FlightBooking } from '../flight-bookings/schemas/flight-booking.schema';
 import { NotificationsService } from '../notifications/notifications.module';
 import { Airline } from '../airlines/schemas/airline.schema';
-import { CabinDto, CreateFlightDto, FlightBookingsQueryDto, FlightSearchDto, UpdateCabinDto, UpdateFlightDto } from './flights.dto';
+import { CabinDto, CreateFlightDto, FlightBookingsQueryDto, FlightSearchDto, MyFlightsQueryDto, UpdateCabinDto, UpdateFlightDto } from './flights.dto';
+import { paginate } from '../common/utils/paginate';
 import { AuthUser } from '../common/decorators';
 import { BookingStatus, FlightStatus, Role } from '../common/enums';
 import { assertOwnsProvider } from '../common/guards/roles.guard';
@@ -202,6 +203,15 @@ export class FlightsService {
       totalPages: Math.ceil(total / q.limit),
       message: total === 0 ? 'No flights found' : undefined,
     };
+  }
+
+  /** FLT-02/03: the moderator's own airline's flights (all statuses), soonest departure first, local times added. */
+  async mine(user: AuthUser, q: MyFlightsQueryDto) {
+    if (!user.providerId) throw new ForbiddenException('Your account is not linked to an airline');
+    const filter: Record<string, unknown> = { airlineId: new Types.ObjectId(user.providerId) };
+    if (q.status) filter.status = q.status;
+    const page = await paginate(this.flights, filter, { ...q, order: q.sortBy ? q.order : 'asc' }, ['departureTime', 'createdAt', 'flightNumber']);
+    return { ...page, items: await Promise.all(page.items.map((f) => this.withLocalTimes(f))) };
   }
 
   private async ownedFlight(user: AuthUser, id: string) {

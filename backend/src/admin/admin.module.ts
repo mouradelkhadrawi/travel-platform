@@ -8,6 +8,7 @@ import {
   AuditQueryDto,
   CreateModeratorDto,
   ReasonDto,
+  ProvidersQueryDto,
   ReportsQueryDto,
   ResolveReportDto,
 } from './admin.dto';
@@ -85,6 +86,12 @@ export class AdminController {
     @Ip() ip: string,
   ) {
     return this.admin.setProviderActive(u, type, id, true, ip);
+  }
+
+  @Get('providers')
+  @ApiOperation({ summary: 'ACC-15 List airlines or hotels (active and inactive) with search' })
+  providers(@Query() q: ProvidersQueryDto) {
+    return this.admin.listProviders(q);
   }
 
   @Get('bookings')
