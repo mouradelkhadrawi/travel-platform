@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Module, Param, Patch, Post, Query, Res
 import { Response } from 'express';
 import { ApiCookieAuth, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { FlightsService } from './flights.service';
-import { CabinDto, CreateFlightDto, FlightBookingsQueryDto, FlightSearchDto, UpdateCabinDto, UpdateFlightDto } from './flights.dto';
+import { CabinDto, CreateFlightDto, FlightBookingsQueryDto, FlightSearchDto, MyFlightsQueryDto, UpdateCabinDto, UpdateFlightDto } from './flights.dto';
 import { AuthUser, CurrentUser, Public, Roles } from '../common/decorators';
 import { Role } from '../common/enums';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe';
@@ -29,6 +29,14 @@ export class FlightsController {
   @ApiOperation({ summary: 'FLT-11/12/15 One-way / round-trip search: passengers, optional cabin, price range, sort' })
   search(@Query() q: FlightSearchDto) {
     return this.service.search(q);
+  }
+
+  @Get('mine')
+  @ApiCookieAuth()
+  @Roles(Role.AIRLINE_MODERATOR)
+  @ApiOperation({ summary: "FLT-02/03 The moderator's own airline flights (any status), with local times" })
+  mine(@CurrentUser() u: AuthUser, @Query() q: MyFlightsQueryDto) {
+    return this.service.mine(u, q);
   }
 
   @Public()

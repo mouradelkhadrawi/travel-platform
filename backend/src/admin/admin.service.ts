@@ -33,6 +33,7 @@ import {
   CreateModeratorDto,
   ReportsQueryDto,
   ResolveReportDto,
+  ProvidersQueryDto,
 } from './admin.dto';
 
 @Injectable()
@@ -111,6 +112,20 @@ export class AdminService implements OnApplicationBootstrap {
       filter.$or = [{ email: rx }, { name: rx }];
     }
     return paginate(this.userModel, filter, q, ['createdAt', 'name', 'email'], 'name email role status createdAt assignment');
+  }
+
+  /** ACC-15: providers list for the admin (includes inactive ones, unlike public search). */
+  listProviders(q: ProvidersQueryDto) {
+    const isAirline = q.type === ProviderType.AIRLINE;
+    const filter: Record<string, unknown> = {};
+    if (q.active) filter.isActive = q.active === 'true';
+    if (q.search) {
+      const rx = new RegExp(q.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); // escape user input
+      filter.$or = isAirline ? [{ name: rx }, { code: rx }] : [{ name: rx }, { cityName: rx }];
+    }
+    const model = (isAirline ? this.airlineModel : this.hotelModel) as Model<Airline | Hotel>;
+    const projection = isAirline ? 'name code logoUrl isActive moderatorId createdAt' : 'name cityName countryCode starRating isActive moderatorId createdAt';
+    return paginate(model, filter, q, ['createdAt', 'name'], projection);
   }
 
   /** ACC-15/16 */
