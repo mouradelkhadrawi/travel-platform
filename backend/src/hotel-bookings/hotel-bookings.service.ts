@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Connection, FilterQuery, Model, Types } from 'mongoose';
-import { HotelBooking, HotelBookingDocument } from './schemas/hotel-booking.schemas';
+import { HotelBooking, HotelBookingDocument, Review } from './schemas/hotel-booking.schemas';
 import { BookingGroup, CreateHotelBookingDto, MyHotelBookingsQueryDto } from './hotel-bookings.dto';
 import { Hotel, Room, RoomNight } from '../hotels/schemas/hotel.schemas';
 import { bad, parseStay, round2 } from '../hotels/stay';
@@ -23,6 +23,7 @@ export class HotelBookingsService {
 
   constructor(
     @InjectModel(HotelBooking.name) private readonly bookings: Model<HotelBooking>,
+    @InjectModel(Review.name) private readonly reviews: Model<Review>,
     @InjectModel(Hotel.name) private readonly hotels: Model<Hotel>,
     @InjectModel(Room.name) private readonly rooms: Model<Room>,
     @InjectModel(RoomNight.name) private readonly nights: Model<RoomNight>,
@@ -240,7 +241,15 @@ export class HotelBookingsService {
     const b = await this.bookings.findById(id).lean();
     if (!b) throw new NotFoundException('Reservation not found');
     assertOwner(user, b.userId, false);
-    return { ...b, canCancel: b.status === BookingStatus.CONFIRMED && b.checkIn > new Date() };
+    // HTL-23: the frontend shows "rate your stay" or the user's own review
+    const review = await this.reviews.findOne({ bookingId: b._id }, 'rating text hidden createdAt updatedAt').lean();
+    const stayOver = b.status === BookingStatus.COMPLETED || (b.status === BookingStatus.CONFIRMED && b.checkOut <= new Date());
+    return {
+      ...b,
+      canCancel: b.status === BookingStatus.CONFIRMED && b.checkIn > new Date(),
+      canReview: stayOver && !review,
+      review: review ?? null,
+    };
   }
 
   // ======================= cancellation (HTL-21) =======================

@@ -218,3 +218,26 @@ their moderators, all bookings, reports, audit log). Backend: two list endpoints
 needed - GET /api/flights/mine and GET /api/admin/providers. Verified with the backend smoke
 test (119/119) and browser tests of the traveller, moderator and admin flows; reviewed by me.
 ================================================
+
+================================================
+Date: 2026-12-08
+Student: Kareem Mahmoud
+Tool: Claude (Anthropic)
+Related Requirement: HTL-01..06, HTL-08..12, HTL-15..18, HTL-20..24, PAY-01..03, GEN-02..05
+
+Prompt:
+"finish my whole part" - the Milestone 2 hotels frontend from docs/MILESTONE2_PLAN.md: hotel
+search, hotel page, booking -> summary -> pay with Mourad's payment component, my hotel
+bookings (cancel with refund preview, review after the stay) and the hotel moderator dashboard.
+
+How the output was used:
+Frontend: /hotels search (dynamic SSR, city/country, dates, guests, rooms, price and rating
+filters, sorting, pagination), /hotels/[id] (photos, amenities, policies, free rooms for the
+dates, reviews, SEO metadata; reads ?checkIn=&checkOut=&guests=&rooms= from the itinerary page),
+room picker with guests per room and a booking summary that holds the rooms and opens
+/checkout/hotel/[id], /my/bookings/hotels (+ details, cancel with refund preview, rate and
+review), /moderator/hotel (rooms, bookable dates, blocked dates, activate/deactivate/delete,
+calendar, reservations, policies, profile and photos). Backend: GET /api/hotels/:id/rooms for
+the dashboard, and GET /api/hotel-bookings/:id now also returns canReview + the user's review.
+Checked with npm run lint and npm run build; I reviewed the code and tested the flows locally.
+================================================
