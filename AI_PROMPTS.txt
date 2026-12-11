@@ -264,3 +264,20 @@ ChatGPT assisted with understanding the backend endpoints, generating frontend c
 
 Verification: TypeScript, ESLint and the Next.js production build passed successfully. Live backend integration testing remains pending.
 ================================================
+================================================
+Date: 2026-12-11
+Student: Mourad Elkhadrawi
+Tool: Claude (Anthropic)
+Related Requirement: final review; FLT-19, ACC-04, ACC-10, GEN-10; README
+
+Prompt:
+"can you check the repo and tell me whats left to do or what is wrong or what is missing"
+
+How the output was used:
+Reviewed develop against the requirements workbook and the project description: builds, rendering
+strategy, GitHub workflow, AI log and deliverables. Fixed the gaps found: extra-baggage weight per
+passenger in the flight booking form (FLT-19), landing on each role's home page after login (ACC-04),
+the report button's login link now returns to the page (ACC-10), and admins can hide/unhide/delete any
+post, comment, review or itinerary directly from the page (GEN-10). Updated the root README with the
+frontend setup, rendering decisions and final status.
+================================================
