@@ -157,3 +157,127 @@ directly, audited (GEN-10, GEN-07); hiding or deleting a review recomputes the h
 author page is paginated (GEN-05). Changes to other members' modules are listed in the PR for
 the team leader to review. Result: 119 + 123 + 51 checks passing.
 ================================================
+
+================================================
+Date: 2026-12-06
+Student: Mina Andrawes
+Tool: Claude Code (Anthropic)
+Related Requirement: ACC-10, ACC-19, GEN-02, GEN-03, GEN-04, GEN-05, GEN-14..17, ITN-01..21, ITN-25, ITN-26, ITN-28
+
+Prompt:
+Read Milestone 2 in the project description, split the work between the four of us (I go first),
+continue from our Milestone 1 backend, and build my part: the shared frontend foundation and the
+itinerary pages.
+
+How the output was used:
+Claude set up the Next.js 16 frontend that everyone builds on: /api proxy to the backend so the
+httpOnly auth cookies work (no tokens in JavaScript), API helpers with session refresh, login /
+register / logout / change password with redirect back after login, role-based navigation, one
+shared design system and components (field errors, confirm before delete, empty states,
+pagination, loading). Then the itinerary pages following the spec's rendering table: public
+search (dynamic SSR), public itinerary (ISR, SEO, copy, print to PDF), my itineraries, the editor
+(days, reorder, activities, photos, budgets, transport), budget summary with currency conversion,
+and hotel/flight search from an itinerary. I checked it with lint, a production build and a
+browser test against the local backend (register, create, edit, upload, convert, publish, search,
+copy, login redirect). It also wrote docs/MILESTONE2_PLAN.md with everyone's tasks.
+================================================
+
+================================================
+Date: 2026-12-07
+Student: Mourad Elkhadrawi
+Tool: Claude (Anthropic)
+Related Requirement: PAY-01, PAY-02, PAY-04 (shared payment step for flights and hotels)
+
+Prompt:
+"lets start" - build my Milestone 2 part on top of Mina's frontend foundation, beginning with
+the shared Stripe payment component that Karim also needs for hotel bookings.
+
+How the output was used:
+Added /checkout/[type]/[id]: policy snapshot + acceptance checkbox, 10-minute hold countdown,
+Stripe Payment Element (test mode), backend verification polling, retry after a declined card,
+expired-hold handling, and a reusable PolicySummary component. Tested end to end against the
+backend's fake Stripe client (22 browser checks); merged into develop through a PR.
+================================================
+
+================================================
+Date: 2026-12-07
+Student: Mourad Elkhadrawi
+Tool: Claude (Anthropic)
+Related Requirement: FLT-01..09, FLT-11/12/15/17/19/21/22/23/25/26/29/30, ACC-07a, ACC-13..17, GEN-02..05, GEN-07, GEN-10
+
+Prompt:
+"lets do the rest of my part" - flights pages, my flight bookings, airline moderator
+dashboard and admin dashboard.
+
+How the output was used:
+Frontend: /flights search (one way / round trip), /flights/[id], /flights/book (passengers,
+extra bags, price summary, seat hold), /my/bookings/flights (+ details, e-ticket, cancel with
+refund preview), /moderator/airline (flights, create flight, cabins, schedule edits, cancel
+flight, bookings + CSV, policies, profile + logo) and /admin (accounts, airlines & hotels and
+their moderators, all bookings, reports, audit log). Backend: two list endpoints the dashboards
+needed - GET /api/flights/mine and GET /api/admin/providers. Verified with the backend smoke
+test (119/119) and browser tests of the traveller, moderator and admin flows; reviewed by me.
+================================================
+
+================================================
+Date: 2026-12-08
+Student: Kareem Mahmoud
+Tool: Claude (Anthropic)
+Related Requirement: HTL-01..06, HTL-08..12, HTL-15..18, HTL-20..24, PAY-01..03, GEN-02..05
+
+Prompt:
+"finish my whole part" - the Milestone 2 hotels frontend from docs/MILESTONE2_PLAN.md: hotel
+search, hotel page, booking -> summary -> pay with Mourad's payment component, my hotel
+bookings (cancel with refund preview, review after the stay) and the hotel moderator dashboard.
+
+How the output was used:
+Frontend: /hotels search (dynamic SSR, city/country, dates, guests, rooms, price and rating
+filters, sorting, pagination), /hotels/[id] (photos, amenities, policies, free rooms for the
+dates, reviews, SEO metadata; reads ?checkIn=&checkOut=&guests=&rooms= from the itinerary page),
+room picker with guests per room and a booking summary that holds the rooms and opens
+/checkout/hotel/[id], /my/bookings/hotels (+ details, cancel with refund preview, rate and
+review), /moderator/hotel (rooms, bookable dates, blocked dates, activate/deactivate/delete,
+calendar, reservations, policies, profile and photos). Backend: GET /api/hotels/:id/rooms for
+the dashboard, and GET /api/hotel-bookings/:id now also returns canReview + the user's review.
+Checked with npm run lint and npm run build; I reviewed the code and tested the flows locally.
+================================================
+
+================================================
+Date: 2026-12-11
+Student: Nada Adel Shawky
+Tool: ChatGPT (OpenAI)
+Related Requirement: Milestone 2 — Blog, Author Profiles, Reports, Notifications, ACC-09, ACC-11, ACC-12
+
+Prompt:
+Guide me step by step through implementing my assigned Milestone 2 frontend features according to docs/MILESTONE2_PLAN.md, using the existing backend API, shared frontend helpers, authentication provider and styles.
+
+How the output was used:
+Implemented the blog listing and search with dynamic SSR, individual blog post pages with ISR, likes and comments, post creation and editing, tags, image management, My Posts, tag pages and author profiles.
+
+Implemented a reusable ReportButton component for posts, comments, hotel reviews and itineraries.
+
+Implemented the notification bell, unread notification counter, paginated notifications list, individual mark-as-read and mark-all-as-read functionality.
+
+Implemented the account management page, including editing the user's name, phone number and preferred currency, and account deactivation with password confirmation.
+
+ChatGPT assisted with understanding the backend endpoints, generating frontend code, debugging TypeScript and ESLint issues, and preparing the implementation for GitHub submission.
+
+Verification: TypeScript, ESLint and the Next.js production build passed successfully. Live backend integration testing remains pending.
+================================================
+================================================
+Date: 2026-12-11
+Student: Mourad Elkhadrawi
+Tool: Claude (Anthropic)
+Related Requirement: final review; FLT-19, ACC-04, ACC-10, GEN-10; README
+
+Prompt:
+"can you check the repo and tell me whats left to do or what is wrong or what is missing"
+
+How the output was used:
+Reviewed develop against the requirements workbook and the project description: builds, rendering
+strategy, GitHub workflow, AI log and deliverables. Fixed the gaps found: extra-baggage weight per
+passenger in the flight booking form (FLT-19), landing on each role's home page after login (ACC-04),
+the report button's login link now returns to the page (ACC-10), and admins can hide/unhide/delete any
+post, comment, review or itinerary directly from the page (GEN-10). Updated the root README with the
+frontend setup, rendering decisions and final status.
+================================================

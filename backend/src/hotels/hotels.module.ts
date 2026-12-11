@@ -104,6 +104,14 @@ export class HotelsController {
     return this.rooms.addRoom(u, id, dto);
   }
 
+  @Get(':id/rooms')
+  @ApiCookieAuth()
+  @Roles(Role.HOTEL_MODERATOR, Role.ADMIN)
+  @ApiOperation({ summary: 'HTL-03/04 All rooms of my hotel with their bookable date ranges (moderator dashboard)' })
+  listRooms(@CurrentUser() u: AuthUser, @Param('id', ParseObjectIdPipe) id: string) {
+    return this.rooms.listRooms(u, id);
+  }
+
   @Patch(':id/rooms/:roomId')
   @ApiCookieAuth()
   @Roles(Role.HOTEL_MODERATOR)

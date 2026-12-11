@@ -233,6 +233,25 @@ export class RoomsService {
     return { unblocked: r.deletedCount, from: dto.from, to: dto.to };
   }
 
+  /** HTL-03/04: every room of the hotel (active or not) with its availability ranges, for the moderator dashboard. */
+  async listRooms(user: AuthUser, hotelId: string) {
+    await this.hotelOrThrow(user, hotelId);
+    const rooms = await this.rooms.find({ hotelId }).sort({ roomNumber: 1 }).lean();
+    return rooms.map((r) => ({
+      _id: r._id,
+      roomNumber: r.roomNumber,
+      roomType: r.roomType,
+      beds: r.beds,
+      maxOccupancy: r.maxOccupancy,
+      pricePerNight: r.pricePerNight,
+      isActive: r.isActive,
+      everReserved: r.everReserved,
+      availability: [...r.availability]
+        .sort((a, b) => a.from.getTime() - b.from.getTime())
+        .map((a) => ({ _id: a._id, from: a.from.toISOString().slice(0, 10), to: a.to.toISOString().slice(0, 10) })),
+    }));
+  }
+
   /** HTL-08: per room, per night: Available / Booked (+ reference) / Blocked. */
   async calendar(user: AuthUser, hotelId: string, q: CalendarQueryDto) {
     await this.hotelOrThrow(user, hotelId);

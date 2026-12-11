@@ -101,3 +101,11 @@ export class FlightBookingsQueryDto extends PaginationQueryDto {
   @IsIn(['CONFIRMED', 'CANCELLED'])
   status?: 'CONFIRMED' | 'CANCELLED';
 }
+
+/** FLT-02/03: the airline moderator's own flights. */
+export class MyFlightsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: ['SCHEDULED', 'CANCELLED', 'DEPARTED'] })
+  @IsOptional()
+  @IsIn(['SCHEDULED', 'CANCELLED', 'DEPARTED'])
+  status?: 'SCHEDULED' | 'CANCELLED' | 'DEPARTED';
+}
