@@ -241,3 +241,26 @@ calendar, reservations, policies, profile and photos). Backend: GET /api/hotels/
 the dashboard, and GET /api/hotel-bookings/:id now also returns canReview + the user's review.
 Checked with npm run lint and npm run build; I reviewed the code and tested the flows locally.
 ================================================
+
+================================================
+Date: 2026-12-11
+Student: Nada Adel Shawky
+Tool: ChatGPT (OpenAI)
+Related Requirement: Milestone 2 — Blog, Author Profiles, Reports, Notifications, ACC-09, ACC-11, ACC-12
+
+Prompt:
+Guide me step by step through implementing my assigned Milestone 2 frontend features according to docs/MILESTONE2_PLAN.md, using the existing backend API, shared frontend helpers, authentication provider and styles.
+
+How the output was used:
+Implemented the blog listing and search with dynamic SSR, individual blog post pages with ISR, likes and comments, post creation and editing, tags, image management, My Posts, tag pages and author profiles.
+
+Implemented a reusable ReportButton component for posts, comments, hotel reviews and itineraries.
+
+Implemented the notification bell, unread notification counter, paginated notifications list, individual mark-as-read and mark-all-as-read functionality.
+
+Implemented the account management page, including editing the user's name, phone number and preferred currency, and account deactivation with password confirmation.
+
+ChatGPT assisted with understanding the backend endpoints, generating frontend code, debugging TypeScript and ESLint issues, and preparing the implementation for GitHub submission.
+
+Verification: TypeScript, ESLint and the Next.js production build passed successfully. Live backend integration testing remains pending.
+================================================

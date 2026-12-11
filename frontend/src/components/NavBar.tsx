@@ -1,5 +1,5 @@
 'use client';
-
+import { NotificationBell } from './NotificationBell';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
@@ -50,6 +50,7 @@ export function NavBar() {
           <span className="nav-spacer" />
           {loading ? null : user ? (
             <>
+             <NotificationBell />
               <Link href="/account" className="muted">
                 {user.name}
               </Link>
