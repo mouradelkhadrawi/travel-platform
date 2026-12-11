@@ -1,3 +1,4 @@
+import { ReportButton } from '@/components/ReportButton';
 import type { Metadata } from 'next';
 import { cacheLife, cacheTag } from 'next/cache';
 import Link from 'next/link';
@@ -74,6 +75,7 @@ async function Detail({ params }: { params: Params }) {
         <div className="row">
           <PrintButton />
           <CloneButton id={it._id} />
+      <ReportButton targetType="itinerary" targetId={id} />
         </div>
       </div>
       <ItineraryView it={it} />

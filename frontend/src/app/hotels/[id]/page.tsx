@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element -- hotel photos are served by the backend through the /uploads rewrite */
+import { ReportButton } from '@/components/ReportButton';
 import type { Metadata } from 'next';
 import { cacheLife } from 'next/cache';
 import Link from 'next/link';
@@ -213,8 +214,14 @@ async function Details({ params, searchParams }: { params: Params; searchParams:
                   <span className="small muted">{date(r.createdAt)}</span>
                 </div>
                 {r.hidden && <span className="badge badge-yellow">Hidden by a moderator - only you can see it</span>}
-                {r.text && <p style={{ margin: '0.4rem 0 0', whiteSpace: 'pre-line' }}>{r.text}</p>}
-              </article>
+
+{r.text && <p style={{ margin: '0.4rem 0 0', whiteSpace: 'pre-line' }}>{r.text}</p>}
+
+{!r.hidden && (
+  <ReportButton targetType="review" targetId={r.id} />
+)}
+</article>
+
             ))}
             <Pagination page={reviewsPage} totalPages={reviews.data.totalPages} params={{ ...stay }} />
           </>
