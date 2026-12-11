@@ -14,10 +14,11 @@ TA: **Amr**
 
 | Name | GIU ID | Responsibilities | Requirements |
 |---|---|---|---|
-| Mourad Elkhadrawi (team leader) | 16002563 | Project setup and architecture; accounts, authentication and admin; reference data; airlines and flights (search, booking, seat holds, e-tickets); Stripe payments and refunds; code reviews and merging | ACC-01..19, FLT-01..30, PAY-01..04, GEN-01, GEN-05..08, GEN-11..13 |
-| Karim Mahmoud | 16009517 | Hotels and rooms (profile, availability, search); hotel reservations (holds, cancellation and refunds); reviews and ratings | HTL-01..24 |
-| Mina Andrawes | 16003514 | Itineraries (days, activities, budgets with currency conversion, public search, cloning, hotel and flight search); blog and community (posts, comments, likes, search, author pages); content reports; whole-repository review fixes | ITN-01..26, BLG-01..12, GEN-09, GEN-10 |
-| Hamza Amin | 16008885 | _to be filled in_ | |
+| Mourad Elkhadrawi (team leader) | 16002563 | **M1:** project setup and architecture; accounts, authentication and admin; reference data; airlines and flights (search, booking, seat holds, e-tickets); Stripe payments and refunds; code reviews and merging. **M2:** shared Stripe payment page (flights and hotels); flight search, details and booking; my flight bookings (e-ticket, cancel with refund); airline moderator dashboard; admin dashboard; final review, integration and README | ACC-01..19, FLT-01..30, PAY-01..04, GEN-01, GEN-05..08, GEN-11..13 |
+| Karim Mahmoud | 16009517 | **M1:** hotels and rooms (profile, availability, search); hotel reservations (holds, cancellation and refunds); reviews and ratings. **M2:** hotel search and hotel pages; hotel booking and payment; my hotel bookings (cancel, review); hotel moderator dashboard | HTL-01..24 |
+| Mina Andrawes | 16003514 | **M1:** itineraries (days, activities, budgets with currency conversion, public search, cloning, hotel and flight search); blog and community backend (posts, comments, likes, search, author pages); content reports; whole-repository review fixes. **M2:** frontend foundation (layout, login and register, shared components, API helpers); itinerary pages; Milestone 2 plan | ITN-01..26, BLG-01..12, GEN-09, GEN-10 |
+| Nada Adel Shawky | 16007138 | **M2:** blog listing and search; blog post pages (ISR); post editor with image uploads and tags; My Posts; author profiles. Committed the shared blog / profile / notifications work (PR #19) | BLG-01..12 (frontend) |
+| Hamza Amin | 16008885 | **M2:** likes and comments; report button; notifications and unread count; account management and deactivation (worked on PR #19 together with Nada) | BLG (likes, comments), GEN-01, GEN-09, ACC-09, ACC-11, ACC-12 (frontend) |
 
 ## Repository layout
 
