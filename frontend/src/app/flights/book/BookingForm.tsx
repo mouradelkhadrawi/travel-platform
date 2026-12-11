@@ -20,6 +20,8 @@ interface Row {
   dateOfBirth: string;
   documentNumber: string;
   extraBags: number;
+  /** FLT-19: optional total weight of the extra bags (kg); empty = the maximum allowed */
+  extraBaggageKg: string;
 }
 
 const TYPE_LABEL: Record<PassengerType, string> = { ADULT: 'Adult (12+)', CHILD: 'Child (2–11)', INFANT: 'Infant (under 2, on lap)' };
@@ -48,11 +50,22 @@ export function BookingForm({ legs, party, here }: { legs: Leg[]; party: { adult
     return Math.min(...limits);
   }, [legs]);
 
+  // FLT-08: an extra bag may weigh as much as one free bag of the chosen cabin (strictest over the legs)
+  const maxKgPerBag = useMemo(() => {
+    const limits = legs.map((l) => l.flight.cabins.find((c) => c.cabinClass === l.cabinClass)?.maxKgPerBag ?? 0);
+    return Math.min(...limits);
+  }, [legs]);
+
   const body = () => ({
     outboundFlightId: legs[0].flight._id,
     outboundCabinClass: legs[0].cabinClass,
     ...(legs[1] ? { returnFlightId: legs[1].flight._id, returnCabinClass: legs[1].cabinClass } : {}),
-    passengers: rows.map((r) => ({ ...r, fullName: r.fullName.trim(), documentNumber: r.documentNumber.trim() })),
+    passengers: rows.map(({ extraBaggageKg, ...r }) => ({
+      ...r,
+      fullName: r.fullName.trim(),
+      documentNumber: r.documentNumber.trim(),
+      ...(r.extraBags > 0 && extraBaggageKg !== '' ? { extraBaggageKg: Number(extraBaggageKg) } : {}),
+    })),
   });
 
   function update(i: number, patch: Partial<Row>) {
@@ -72,6 +85,10 @@ export function BookingForm({ legs, party, here }: { legs: Leg[]; party: { adult
       if (!r.fullName.trim()) e[`passengers.${i}.fullName`] = 'Enter the name as on the passport / ID';
       if (!r.dateOfBirth) e[`passengers.${i}.dateOfBirth`] = 'Enter the date of birth';
       if (!r.documentNumber.trim()) e[`passengers.${i}.documentNumber`] = 'Enter the passport / ID number';
+      if (r.extraBags > 0 && r.extraBaggageKg !== '') {
+        const kg = Number(r.extraBaggageKg);
+        if (!(kg > 0) || kg > r.extraBags * maxKgPerBag) e[`passengers.${i}.extraBaggageKg`] = `Between 1 and ${r.extraBags * maxKgPerBag} kg for ${r.extraBags} bag${r.extraBags === 1 ? '' : 's'}`;
+      }
     });
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -168,7 +185,7 @@ export function BookingForm({ legs, party, here }: { legs: Leg[]; party: { adult
               </div>
               <div className="field">
                 <label htmlFor={`bags-${i}`}>Extra bags</label>
-                <select id={`bags-${i}`} value={r.extraBags} disabled={maxExtra === 0} onChange={(e) => update(i, { extraBags: Number(e.target.value) })} style={{ width: 'auto' }}>
+                <select id={`bags-${i}`} value={r.extraBags} disabled={maxExtra === 0} onChange={(e) => update(i, { extraBags: Number(e.target.value), ...(Number(e.target.value) === 0 ? { extraBaggageKg: '' } : {}) })} style={{ width: 'auto' }}>
                   {Array.from({ length: maxExtra + 1 }, (_, n) => (
                     <option key={n} value={n}>
                       {n}
@@ -176,6 +193,21 @@ export function BookingForm({ legs, party, here }: { legs: Leg[]; party: { adult
                   ))}
                 </select>
                 <FieldError error={errors[`passengers.${i}.extraBags`]} />
+              </div>
+              <div className="field">
+                <label htmlFor={`kg-${i}`}>Extra bag weight (kg, total)</label>
+                <input
+                  id={`kg-${i}`}
+                  type="number"
+                  min={1}
+                  max={r.extraBags * maxKgPerBag || undefined}
+                  value={r.extraBaggageKg}
+                  disabled={r.extraBags === 0}
+                  placeholder={r.extraBags ? `up to ${r.extraBags * maxKgPerBag}` : '—'}
+                  onChange={(e) => update(i, { extraBaggageKg: e.target.value })}
+                  style={{ width: 120 }}
+                />
+                <FieldError error={errors[`passengers.${i}.extraBaggageKg`]} />
               </div>
             </div>
           </fieldset>
@@ -247,5 +279,5 @@ export function BookingForm({ legs, party, here }: { legs: Leg[]; party: { adult
 }
 
 function blank(type: PassengerType): Row {
-  return { type, fullName: '', dateOfBirth: '', documentNumber: '', extraBags: 0 };
+  return { type, fullName: '', dateOfBirth: '', documentNumber: '', extraBags: 0, extraBaggageKg: '' };
 }

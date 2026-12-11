@@ -142,7 +142,7 @@ async function Booking({ params, searchParams }: { params: Params; searchParams:
                   <td>{p.fullName}</td>
                   <td>{label(p.type)}</td>
                   <td>{date(p.dateOfBirth)}</td>
-                  <td>{p.extraBags}</td>
+                  <td>{p.extraBags ? `${p.extraBags} (${p.extraBaggageKg ?? '—'} kg)` : 0}</td>
                   <td>{p.ticketNumber ?? '—'}</td>
                 </tr>
               ))}

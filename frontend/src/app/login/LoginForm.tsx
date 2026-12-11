@@ -9,9 +9,18 @@ import { ApiError, apiFetch } from '@/lib/api';
 import { safeNext } from '@/lib/next-url';
 import type { User } from '@/lib/types';
 
+/** ACC-04: each role's home page after login. */
+const ROLE_HOME: Record<string, string> = {
+  ADMIN: '/admin',
+  AIRLINE_MODERATOR: '/moderator/airline',
+  HOTEL_MODERATOR: '/moderator/hotel',
+  USER: '/',
+};
+
 export function LoginForm() {
   const router = useRouter();
-  const next = safeNext(useSearchParams().get('next'));
+  const requested = useSearchParams().get('next');
+  const next = safeNext(requested);
   const { setUser } = useAuth();
   const [error, setError] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -29,8 +38,10 @@ export function LoginForm() {
         body: { email: f.get('email'), password: f.get('password') },
       });
       setUser(res.user);
+      // ACC-04: without a ?next= link, land on the role's home page; ACC-10: otherwise go back there.
+      const target = requested && next !== '/' ? next : ROLE_HOME[res.user.role] ?? '/';
       // ACC-07a/13: accounts with a temporary password must change it first.
-      router.replace(res.mustChangePassword ? `/account/password?next=${encodeURIComponent(next)}` : next);
+      router.replace(res.mustChangePassword ? `/account/password?next=${encodeURIComponent(target)}` : target);
       router.refresh();
     } catch (err) {
       if (err instanceof ApiError) {

@@ -31,8 +31,8 @@ backend/            NestJS API (MVC: schemas = Model, controllers = Controller)
     airlines/ flights/ flight-bookings/
     hotels/ hotel-bookings/ payments/ itineraries/ blog/
     seed/           reference-data seeding script
-frontend/           Next.js app (Milestone 2)
-docs/               TEAM_PLAN.md + requirements/ (official workbook, mock data)
+frontend/           Next.js app (Milestone 2) - see frontend/README.md for every page and its rendering
+docs/               TEAM_PLAN.md, MILESTONE2_PLAN.md, api/, requirements/ (official workbook, mock data)
 AI_PROMPTS.txt      mandatory AI usage log
 ```
 
@@ -57,6 +57,22 @@ npm run start:dev
 * API: http://localhost:3000/api
 * **Swagger UI: http://localhost:3000/api/docs**
 
+### Frontend (second terminal, keep the backend running)
+
+```bash
+cd <repo>/frontend
+npm install
+cp .env.example .env.local     # BACKEND_URL=http://localhost:3000 and your Stripe pk_test_... key
+npm run dev
+```
+
+* **Website: http://localhost:3001** (the frontend forwards `/api/*` and `/uploads/*` to the backend, so the
+  browser only ever talks to one origin and the httpOnly cookies just work).
+* Log in with the admin from `backend/.env`; you land on `/admin`. Create an airline or hotel there, then
+  "Add moderator" with a temporary password. Moderators land on their dashboard after changing the password.
+* Production build: `npm run build && npm start`.
+* If the site says "The server is not reachable", the backend is not running (or `backend/.env` is missing).
+
 ### Using Swagger
 1. `POST /api/auth/login` with the admin from `.env`, or register a user first (`acceptTerms: true`).
 2. The server sets httpOnly **access** (15 min) and **refresh** cookies; the browser sends them automatically.
@@ -69,7 +85,9 @@ Put your sandbox `sk_test_...` key in `STRIPE_SECRET_KEY`. In Swagger: hold a fl
 → `POST .../accept-policies` → `POST /payments` (returns `clientSecret`). To complete a test payment without a frontend,
 install the Stripe CLI (`brew install stripe/stripe-cli/stripe`, `stripe login`) and run
 `stripe payment_intents confirm <pi_id> --payment-method pm_card_visa`, then `GET /payments/{paymentId}` → booking CONFIRMED.
-Test cards in the frontend (Milestone 2): `4242 4242 4242 4242` succeeds, `4000 0000 0000 0002` is declined.
+Frontend (Milestone 2): put the matching **publishable** key (`pk_test_...`, same Stripe account) in
+`frontend/.env.local` as `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`. Test cards: `4242 4242 4242 4242` succeeds,
+`4000 0000 0000 0002` is declined (any future date, any CVC). The secret key never goes in the frontend.
 Webhooks locally: `stripe listen --forward-to localhost:3000/api/payments/webhook` and copy the `whsec_...` into `.env`.
 
 ### Tests
@@ -103,10 +121,26 @@ Webhooks locally: `stripe listen --forward-to localhost:3000/api/payments/webhoo
 | Errors | One global filter → `{statusCode, error, message, details, path, timestamp}` | Consistent error responses |
 | Validation | Global `ValidationPipe` with `whitelist` + `forbidNonWhitelisted` | e.g. a user can't send `role: "ADMIN"` on register |
 
-## Implementation status
+## Rendering decisions (spec section 9 - be ready to justify these)
 
-Endpoints marked **[TODO]** in Swagger answer **501** — that is the remaining work. See `docs/TEAM_PLAN.md`.
-Search the code for `todo(` and `TODO(` to find each one; every stub has hints.
+Next.js 16 App Router with **Cache Components**: anything that reads cookies or search parameters runs inside
+`<Suspense>` and is rendered per request (dynamic SSR); public pages use `'use cache'` + `cacheLife('minutes')` (ISR).
+
+| Pages | Strategy | Why |
+|---|---|---|
+| Published blog post, public author page, public itinerary | ISR (`'use cache'`, refreshed every few minutes) | Same for every visitor, read often, changes rarely |
+| Blog list/search, itinerary search, flight search, hotel search, flight and hotel details | Dynamic SSR | Depend on the query and on live data (seats left, free rooms for the chosen dates) |
+| My bookings, private itineraries, checkout | Dynamic SSR | Private, per user (cookies), must be fresh |
+| Itinerary editor, blog editor, booking forms | Dynamic SSR + Client Components | Need browser interactivity |
+| Likes, comments, report, notifications bell | Client Components | Interactive parts inside server-rendered pages |
+| Admin and moderator dashboards | Dynamic SSR (+ client forms) | Private and always up to date |
+
+## Implementation status (Milestone 2)
+
+All mandatory requirements of the official workbook are implemented in the backend and the frontend.
+The only endpoint still answering **501** is `HTL-26` (hotel moderator replies to reviews), which is a
+**bonus** requirement. Known issue: in a production build, dynamic `[id]` pages sometimes log React error #418
+in the browser console; it also happens on an empty test page, so it comes from Next.js itself and the pages work normally.
 
 ## Git workflow
 

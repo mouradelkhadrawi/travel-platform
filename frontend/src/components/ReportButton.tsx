@@ -3,9 +3,11 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/components/AuthProvider';
 import { Alert, FieldError } from '@/components/ui';
+import { AdminContentActions } from '@/components/AdminContentActions';
 
 type ReportableType =
   | 'post'
@@ -23,6 +25,7 @@ export function ReportButton({
   targetId,
 }: ReportButtonProps) {
   const { user, loading } = useAuth();
+  const pathname = usePathname();
 
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -84,6 +87,11 @@ export function ReportButton({
 
   if (loading) return null;
 
+  // GEN-10: admins hide/delete directly instead of reporting
+  if (user?.role === 'ADMIN') {
+    return <AdminContentActions targetType={targetType} targetId={targetId} />;
+  }
+
   if (user && user.role !== 'USER') {
     return null;
   }
@@ -111,7 +119,7 @@ export function ReportButton({
       {!user ? (
         <>
           <p>
-            Please <Link href="/login">log in</Link>{' '}
+            Please <Link href={`/login?next=${encodeURIComponent(pathname)}`}>log in</Link>{' '}
             to submit a report.
           </p>
 
