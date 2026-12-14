@@ -1,0 +1,91 @@
+next build output - frontend at main 512e34b (built 2026-12-14)
+Legend: ○ static (prerendered at build) · ◐ partial prerender (static shell + dynamic/cached data streamed in: 'use cache' ISR or request-time SSR inside Suspense)
+
+
+> travel-platform-frontend@0.1.0 build
+> next build
+
+▲ Next.js 16.5.0 (Turbopack)
+✓ Running next.config.ts took 2.2s
+- Cache Components enabled
+- Partial Prefetching enabled
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 5.3s
+  Running TypeScript ...
+  Finished TypeScript in 2.4s ...
+  Collecting page data using 3 workers ...
+  Generating static pages using 3 workers (0/48) ...
+  Generating static pages using 3 workers (12/48) 
+  Generating static pages using 3 workers (24/48) 
+  Generating static pages using 3 workers (36/48) 
+✓ Generating static pages using 3 workers (48/48) in 739ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /account
+├ ○ /account/password
+├ ◐ /admin
+├ ◐ /admin/audit
+├ ◐ /admin/bookings
+├ ◐ /admin/providers
+├ ◐ /admin/reports
+├   /authors/[id]
+│ └ ◐ /authors/[id]
+├ ◐ /blog
+├   /blog/[id]
+│ └ ◐ /blog/[id]
+├   /blog/[id]/edit
+│ └ ◐ /blog/[id]/edit
+├ ◐ /blog/mine
+├ ○ /blog/new
+├   /checkout/[type]/[id]
+│ └ ◐ /checkout/[type]/[id]
+├ ◐ /flights
+├   /flights/[id]
+│ └ ◐ /flights/[id]
+├ ◐ /flights/book
+├ ◐ /hotels
+├   /hotels/[id]
+│ └ ◐ /hotels/[id]
+├ ◐ /itineraries
+├   /itineraries/[id]
+│ └ ◐ /itineraries/[id]
+├ ○ /login
+├ ◐ /moderator/airline
+├   /moderator/airline/flights/[id]
+│ └ ◐ /moderator/airline/flights/[id]
+├ ◐ /moderator/airline/policies
+├ ◐ /moderator/airline/profile
+├ ◐ /moderator/hotel
+├ ◐ /moderator/hotel/calendar
+├ ◐ /moderator/hotel/policies
+├ ◐ /moderator/hotel/profile
+├ ◐ /moderator/hotel/reservations
+├ ○ /my/bookings
+├ ◐ /my/bookings/flights
+├   /my/bookings/flights/[id]
+│ └ ◐ /my/bookings/flights/[id]
+├ ◐ /my/bookings/hotels
+├   /my/bookings/hotels/[id]
+│ └ ◐ /my/bookings/hotels/[id]
+├ ◐ /my/itineraries
+├   /my/itineraries/[id]
+│ └ ◐ /my/itineraries/[id]
+├   /my/itineraries/[id]/budget
+│ └ ◐ /my/itineraries/[id]/budget
+├   /my/itineraries/[id]/flights
+│ └ ◐ /my/itineraries/[id]/flights
+├   /my/itineraries/[id]/hotels
+│ └ ◐ /my/itineraries/[id]/hotels
+├ ○ /notifications
+├ ○ /register
+└   /tags/[tag]
+  └ ◐ /tags/[tag]
+
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+
