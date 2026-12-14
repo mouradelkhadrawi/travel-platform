@@ -14,6 +14,9 @@ Only **one** person runs it, on the team's shared database. Every laptop then se
 | `PLATFORM_CURRENCY` | `EGP` |
 | `FXRATES_API_KEY` | the real key, so the exchange rates get cached |
 
+**Every laptop** also needs `NEXT_PUBLIC_PLATFORM_CURRENCY=EGP` in `frontend/.env.local` (then restart the
+frontend). Without it, prices stored in EGP are shown with a $ sign and "(USD)" labels.
+
 `backend/data/` holds the official reference data (from `docs/requirements/Mock_Data.xlsx`).
 
 ## Commands (run inside `backend/`)
