@@ -51,15 +51,19 @@ async function main() {
     return { cityId: r.city_id, name: r.name, countryCode: r.country_code.toUpperCase() };
   });
   const cityById = new Map(cities.map((c) => [c.cityId, c]));
+  const cityByLowerId = new Map(cities.map((c) => [c.cityId.toLowerCase(), c]));
+  // The official Airports.csv has "Luxor" for LXR while Cities.csv says "luxor": match ids
+  // case-insensitively, but always store the id exactly as Cities.csv has it.
+  const findCity = (id: string) => cityById.get(id) ?? cityByLowerId.get(id.toLowerCase());
 
   const airports = load('Airports.csv', ['iata_code', 'name', 'city_id', 'country_code', 'time_zone']).map((r) => {
-    const city = cityById.get(r.city_id);
+    const city = findCity(r.city_id);
     if (!city) throw new Error(`Airports.csv: unknown city_id "${r.city_id}" for ${r.iata_code}`);
     if (!IANAZone.isValidZone(r.time_zone)) throw new Error(`Airports.csv: invalid IANA time zone "${r.time_zone}" for ${r.iata_code}`);
     return {
       iataCode: r.iata_code.toUpperCase(),
       name: r.name,
-      cityId: r.city_id,
+      cityId: city.cityId,
       cityName: city.name,
       countryCode: r.country_code.toUpperCase(),
       timeZone: r.time_zone,
@@ -67,8 +71,9 @@ async function main() {
   });
 
   const attractions = load('Attractions.csv', ['attraction_id', 'name', 'city_id']).map((r) => {
-    if (!cityById.has(r.city_id)) throw new Error(`Attractions.csv: unknown city_id "${r.city_id}" for ${r.attraction_id}`);
-    return { attractionId: r.attraction_id, name: r.name, cityId: r.city_id };
+    const city = findCity(r.city_id);
+    if (!city) throw new Error(`Attractions.csv: unknown city_id "${r.city_id}" for ${r.attraction_id}`);
+    return { attractionId: r.attraction_id, name: r.name, cityId: city.cityId };
   });
 
   // ---- write ----

@@ -12,7 +12,11 @@
     "seed": "ts-node -r tsconfig-paths/register src/seed/seed.ts",
     "format": "prettier --write \"src/**/*.ts\"",
     "test": "jest",
-    "smoke": "node test/smoke.mjs"
+    "smoke": "node test/smoke.mjs",
+    "seed:eval": "ts-node -r tsconfig-paths/register src/seed/eval-seed.ts",
+    "seed:eval:reset": "ts-node -r tsconfig-paths/register src/seed/eval-seed.ts",
+    "seed:eval:reapply": "ts-node -r tsconfig-paths/register src/seed/eval-seed.ts --reapply",
+    "seed:eval:files": "ts-node -r tsconfig-paths/register src/seed/eval-seed.ts --files"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

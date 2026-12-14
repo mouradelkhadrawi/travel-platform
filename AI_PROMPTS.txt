@@ -281,3 +281,27 @@ the report button's login link now returns to the page (ACC-10), and admins can 
 post, comment, review or itinerary directly from the page (GEN-10). Updated the root README with the
 frontend setup, rendering decisions and final status.
 ================================================
+================================================
+Date: 2026-12-14
+Student: Mina Andrawes
+Tool: Claude (Anthropic)
+Related Requirement: Final evaluation preparation (Seed List of SP1_Final_Evaluation_Student_Pack.xlsx); REN-S05 build output
+
+Prompt:
+"i asked mourad and he didnt do the seed script ... now start the seeding"
+
+How the output was used:
+Wrote backend/src/seed/eval-seed.ts with three modes:
+- npm run seed:eval -- --date D --yes creates every Seed List row relative to the evaluation date
+  (users, airlines, flights, hotels, rooms, bookings paid through Stripe test PaymentIntents,
+  itineraries, posts, comments, likes, reports, reviews, audit entries) and also works as the reset.
+- npm run seed:eval:reapply re-creates the time-sensitive rows (15-minute lock, 30-minute idle
+  session, 10-minute hold).
+- npm run seed:eval:files copies the seed images on the other laptops.
+Updated the reference data from the official Mock_Data.xlsx (Luxor / LXR) and made the reference
+seed match city ids case-insensitively. Saved the next build output in docs/BUILD_OUTPUT.txt and
+documented the steps in docs/EVALUATION.md.
+Verification: ran the seed twice and the reapply on a local replica set; checked logins, the I4
+budget (4,500 EGP), the blog search order, the hotel ratings and the booking statuses through the
+API; backend tsc passed.
+================================================
